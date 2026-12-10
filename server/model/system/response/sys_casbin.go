@@ -1,7 +1,7 @@
 package response
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
 )
 
 type PolicyPathResponse struct {

@@ -234,17 +234,17 @@
     historys.value.splice(index, 1)
   }
 
+  const closeContextMenu = () => {
+    contextMenuVisible.value = false
+  }
+
   watch(
     () => contextMenuVisible.value,
-    () => {
-      if (contextMenuVisible.value) {
-        document.body.addEventListener('click', () => {
-          contextMenuVisible.value = false
-        })
+    (visible) => {
+      if (visible) {
+        document.body.addEventListener('click', closeContextMenu)
       } else {
-        document.body.removeEventListener('click', () => {
-          contextMenuVisible.value = false
-        })
+        document.body.removeEventListener('click', closeContextMenu)
       }
     }
   )
@@ -353,6 +353,7 @@
   initPage()
 
   onUnmounted(() => {
+    document.body.removeEventListener('click', closeContextMenu)
     emitter.off('collapse')
     emitter.off('mobile')
   })

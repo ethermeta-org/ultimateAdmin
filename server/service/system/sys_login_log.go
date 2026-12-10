@@ -1,10 +1,11 @@
 package system
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 )
 
 type LoginLogService struct{}
@@ -32,8 +33,9 @@ func (loginLogService *LoginLogService) GetLoginLog(id uint) (loginLog system.Sy
 }
 
 func (loginLogService *LoginLogService) GetLoginLogInfoList(info systemReq.SysLoginLogSearch) (list interface{}, total int64, err error) {
-	limit := info.PageSize
-	offset := info.PageSize * (info.Page - 1)
+	page, pageSize := utils.ClampPageInfo(info.Page, info.PageSize)
+	limit := pageSize
+	offset := pageSize * (page - 1)
 	// 创建db
 	db := global.GVA_DB.Model(&system.SysLoginLog{})
 	var loginLogs []system.SysLoginLog
@@ -41,8 +43,8 @@ func (loginLogService *LoginLogService) GetLoginLogInfoList(info systemReq.SysLo
 	if info.Username != "" {
 		db = db.Where("username LIKE ?", "%"+info.Username+"%")
 	}
-	if info.Status != false {
-		db = db.Where("status = ?", info.Status)
+	if info.Status != nil {
+		db = db.Where("status = ?", *info.Status)
 	}
 	err = db.Count(&total).Error
 	if err != nil {

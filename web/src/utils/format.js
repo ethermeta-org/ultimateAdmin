@@ -1,7 +1,5 @@
 import { formatTimeToStr } from '@/utils/date'
-import { getDict } from '@/utils/dictionary'
 import { ref } from 'vue'
-import { getUrl } from './image'
 
 export const formatBoolean = (bool) => {
   if (bool !== null) {
@@ -74,29 +72,6 @@ export const filterDataSource = (dataSource, value) => {
   return rowLabel?.label
 }
 
-export const getDictFunc = async (type) => {
-  const dicts = await getDict(type)
-  return dicts
-}
-
-export const ReturnArrImg = (arr) => {
-  const imgArr = []
-  if (arr instanceof Array) {
-    // 如果是数组类型
-    for (const arrKey in arr) {
-        imgArr.push(getUrl(arr[arrKey]))
-    }
-  } else {
-    imgArr.push(getUrl(arr))
-  }
-  return imgArr
-}
-
-export const returnArrImg = ReturnArrImg
-
-export const onDownloadFile = (url) => {
-  window.open(getUrl(url))
-}
 const colorToHex = (u) => {
   let e = u.replace('#', '').match(/../g)
   for (let t = 0; t < 3; t++) e[t] = parseInt(e[t], 16)

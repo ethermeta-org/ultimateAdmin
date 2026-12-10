@@ -65,10 +65,6 @@
     }
   })
   watchEffect(() => {
-    if (route.name === 'gvaLayoutIframe') {
-      active.value = decodeURIComponent(route.query.url)
-      return
-    }
     active.value = route.meta.activeName || route.name
   })
 

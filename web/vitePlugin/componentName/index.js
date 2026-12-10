@@ -1,6 +1,5 @@
 import fs from 'fs'
 import path from 'path'
-import chokidar from 'chokidar'
 
 const toPascalCase = (str) => {
   return str.replace(/(^\w|-\w)/g, clearAndUpper)
@@ -12,6 +11,7 @@ const clearAndUpper = (text) => {
 
 // 递归获取目录下所有的 .vue 文件
 const getAllVueFiles = (dir, fileList = []) => {
+  if (!fs.existsSync(dir)) return fileList
   const files = fs.readdirSync(dir)
   files.forEach((file) => {
     const filePath = path.join(dir, file)
@@ -34,7 +34,6 @@ const extractComponentName = (fileContent) => {
 // Vite 插件定义
 const vueFilePathPlugin = (outputFilePath) => {
   let root
-  let isDev = false
   const generatePathNameMap = () => {
     const vueFiles = [
       ...getAllVueFiles(path.join(root, 'src/view')),
@@ -49,38 +48,33 @@ const vueFilePathPlugin = (outputFilePath) => {
       return acc
     }, {})
     const outputContent = JSON.stringify(pathNameMap, null, 2)
-    fs.writeFileSync(outputFilePath, outputContent)
-  }
-
-  const watchDirectoryChanges = () => {
-    const watchDirectories = [
-      path.join(root, 'src/view'),
-      path.join(root, 'src/plugin')
-    ]
-    const watcher = chokidar.watch(watchDirectories, {
-      persistent: true,
-      ignoreInitial: true
-    })
-    watcher.on('all', () => {
-      generatePathNameMap()
-    })
+    if (!fs.existsSync(outputFilePath) || fs.readFileSync(outputFilePath, 'utf-8') !== outputContent) {
+      fs.writeFileSync(outputFilePath, outputContent)
+    }
   }
 
   return {
     name: 'vue-file-path-plugin',
     configResolved(resolvedConfig) {
       root = resolvedConfig.root
-      if (resolvedConfig.mode === 'development') {
-        isDev = true
-      }
     },
     buildStart() {
       generatePathNameMap()
     },
-    buildEnd() {
-      if (isDev) {
-        watchDirectoryChanges()
+    configureServer(server) {
+      const watchDirs = [
+        path.join(root, 'src/view'),
+        path.join(root, 'src/plugin')
+      ]
+      const onVueChange = (filePath) => {
+        if (!filePath.endsWith('.vue')) return
+        if (watchDirs.some((d) => filePath.startsWith(d + path.sep))) {
+          generatePathNameMap()
+        }
       }
+      server.watcher.on('add', onVueChange)
+      server.watcher.on('unlink', onVueChange)
+      server.watcher.on('change', onVueChange)
     }
   }
 }

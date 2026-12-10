@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+import{Et as e,N as t,bt as n,gt as r,it as i,j as a,n as o,ot as s,st as c,tt as l}from"./uc-index.cLS9Wck1.js";var u=`/assets/uc-404.Bk63Q-R4.png`,d={class:`w-full h-screen bg-gray-50 flex items-center justify-center`},f={class:`flex flex-col items-center text-2xl gap-4`},p=Object.assign({name:`Error`},{__name:`index`,setup(p){let m=o(),h=t(),g=()=>{try{h.push({name:m.userInfo.authority.defaultRouter})}catch(e){a.emit(`show-error`,{code:`401`,message:`会话已失效，请重新登录`,fn:()=>{m.ClearStorage(),h.push({name:`Login`,replace:!0})}})}};return(t,a)=>{let o=n(`el-button`);return r(),i(`div`,null,[l(`div`,d,[l(`div`,f,[a[1]||(a[1]=l(`img`,{class:`w-1/3`,src:u},null,-1)),a[2]||(a[2]=l(`p`,{class:`text-lg`},`页面未找到或当前角色无访问权限`,-1)),a[3]||(a[3]=l(`p`,{class:`text-sm text-gray-500`},` 请确认目标路由存在并在角色管理中已分配权限 `,-1)),c(o,{type:`primary`,onClick:g},{default:e(()=>[...a[0]||(a[0]=[s(`返回首页`,-1)])]),_:1})])])])}}});export{p as default};

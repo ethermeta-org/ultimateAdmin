@@ -3,12 +3,15 @@ package system
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemRes "github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
+	gormadapter "github.com/casbin/gorm-adapter/v3"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemRes "github.com/ethermeta-org/ultimateAdmin/server/model/system/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 	"gorm.io/gorm"
 )
 
@@ -47,7 +50,9 @@ func (apiService *ApiService) GetApiGroups() (groups []string, groupApiMap map[s
 		if newGroup {
 			groups = append(groups, apis[i].ApiGroup)
 		}
-		groupApiMap[pathArr[1]] = apis[i].ApiGroup
+		if len(pathArr) > 1 && pathArr[1] != "" {
+			groupApiMap[pathArr[1]] = apis[i].ApiGroup
+		}
 	}
 	return
 }
@@ -76,17 +81,33 @@ func (apiService *ApiService) SyncApi() (newApis, deleteApis, ignoreApis []syste
 		})
 	}
 
+	cleanPrefix := ""
+	if global.GVA_CONFIG.System.RouterPrefix != "" {
+		cleanPrefix = path.Clean("/" + strings.TrimPrefix(global.GVA_CONFIG.System.RouterPrefix, "/"))
+	}
+
 	var cacheApis []system.SysApi
 	for i := range global.GVA_ROUTERS {
+		rawPath := path.Clean("/" + strings.TrimPrefix(global.GVA_ROUTERS[i].Path, "/"))
+		if cleanPrefix != "" && cleanPrefix != "/" {
+			if !strings.HasPrefix(rawPath, cleanPrefix+"/") {
+				continue
+			}
+			rawPath = strings.TrimPrefix(rawPath, cleanPrefix)
+		}
+		if rawPath == "/health" || rawPath == "" || rawPath == "/" {
+			continue
+		}
 		ignoresFlag := false
 		for j := range ignores {
-			if ignores[j].Path == global.GVA_ROUTERS[i].Path && ignores[j].Method == global.GVA_ROUTERS[i].Method {
+			if ignores[j].Path == rawPath && ignores[j].Method == global.GVA_ROUTERS[i].Method {
 				ignoresFlag = true
+				break
 			}
 		}
 		if !ignoresFlag {
 			cacheApis = append(cacheApis, system.SysApi{
-				Path:   global.GVA_ROUTERS[i].Path,
+				Path:   rawPath,
 				Method: global.GVA_ROUTERS[i].Method,
 			})
 		}
@@ -133,44 +154,49 @@ func (apiService *ApiService) IgnoreApi(ignoreApi system.SysIgnoreApi) (err erro
 	return global.GVA_DB.Unscoped().Delete(&ignoreApi, "path = ? AND method = ?", ignoreApi.Path, ignoreApi.Method).Error
 }
 
-func (apiService *ApiService) EnterSyncApi(syncApis systemRes.SysSyncApis) (err error) {
-	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
-		var txErr error
+func deleteCasbinRuleOnTx(tx *gorm.DB, apiPath, method string) error {
+	return tx.Where("ptype = 'p' AND v1 = ? AND v2 = ?", apiPath, method).
+		Delete(&gormadapter.CasbinRule{}).Error
+}
+
+func (apiService *ApiService) EnterSyncApi(syncApis systemRes.SysSyncApis) error {
+	err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		if len(syncApis.NewApis) > 0 {
-			txErr = tx.Create(&syncApis.NewApis).Error
-			if txErr != nil {
+			if txErr := tx.Create(&syncApis.NewApis).Error; txErr != nil {
 				return txErr
 			}
 		}
 		for i := range syncApis.DeleteApis {
-			CasbinServiceApp.ClearCasbin(1, syncApis.DeleteApis[i].Path, syncApis.DeleteApis[i].Method)
-			txErr = tx.Delete(&system.SysApi{}, "path = ? AND method = ?", syncApis.DeleteApis[i].Path, syncApis.DeleteApis[i].Method).Error
-			if txErr != nil {
+			if txErr := deleteCasbinRuleOnTx(tx, syncApis.DeleteApis[i].Path, syncApis.DeleteApis[i].Method); txErr != nil {
+				return txErr
+			}
+			if txErr := tx.Delete(&system.SysApi{}, "path = ? AND method = ?", syncApis.DeleteApis[i].Path, syncApis.DeleteApis[i].Method).Error; txErr != nil {
 				return txErr
 			}
 		}
 		return nil
 	})
-}
-
-//@author: [piexlmax](https://github.com/piexlmax)
-//@function: DeleteApi
-//@description: 删除基础api
-//@param: api model.SysApi
-//@return: err error
-
-func (apiService *ApiService) DeleteApi(api system.SysApi) (err error) {
-	var entity system.SysApi
-	err = global.GVA_DB.First(&entity, "id = ?", api.ID).Error // 根据id查询api记录
-	if errors.Is(err, gorm.ErrRecordNotFound) {                // api记录不存在
-		return err
-	}
-	err = global.GVA_DB.Delete(&entity).Error
 	if err != nil {
 		return err
 	}
-	CasbinServiceApp.ClearCasbin(1, entity.Path, entity.Method)
-	return nil
+	return CasbinServiceApp.FreshCasbin()
+}
+
+func (apiService *ApiService) DeleteApi(api system.SysApi) error {
+	err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		var entity system.SysApi
+		if err := tx.First(&entity, "id = ?", api.ID).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&entity).Error; err != nil {
+			return err
+		}
+		return deleteCasbinRuleOnTx(tx, entity.Path, entity.Method)
+	})
+	if err != nil {
+		return err
+	}
+	return CasbinServiceApp.FreshCasbin()
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -180,8 +206,9 @@ func (apiService *ApiService) DeleteApi(api system.SysApi) (err error) {
 //@return: list interface{}, total int64, err error
 
 func (apiService *ApiService) GetAPIInfoList(api system.SysApi, info request.PageInfo, order string, desc bool) (list interface{}, total int64, err error) {
-	limit := info.PageSize
-	offset := info.PageSize * (info.Page - 1)
+	page, pageSize := utils.ClampPageInfo(info.Page, info.PageSize)
+	limit := pageSize
+	offset := pageSize * (page - 1)
 	db := global.GVA_DB.Model(&system.SysApi{})
 	var apiList []system.SysApi
 
@@ -275,30 +302,41 @@ func (apiService *ApiService) GetApiById(id int) (api system.SysApi, err error) 
 
 func (apiService *ApiService) UpdateApi(api system.SysApi) (err error) {
 	var oldA system.SysApi
-	err = global.GVA_DB.First(&oldA, "id = ?", api.ID).Error
-	if oldA.Path != api.Path || oldA.Method != api.Method {
+	if err = global.GVA_DB.First(&oldA, "id = ?", api.ID).Error; err != nil {
+		return err
+	}
+	pathChanged := oldA.Path != api.Path || oldA.Method != api.Method
+	if pathChanged {
 		var duplicateApi system.SysApi
 		if ferr := global.GVA_DB.First(&duplicateApi, "path = ? AND method = ?", api.Path, api.Method).Error; ferr != nil {
 			if !errors.Is(ferr, gorm.ErrRecordNotFound) {
 				return ferr
 			}
-		} else {
-			if duplicateApi.ID != api.ID {
-				return errors.New("存在相同api路径")
+		} else if duplicateApi.ID != api.ID {
+			return errors.New("存在相同api路径")
+		}
+	}
+
+	err = global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		if pathChanged {
+			if txErr := tx.Model(&gormadapter.CasbinRule{}).
+				Where("ptype = 'p' AND v1 = ? AND v2 = ?", oldA.Path, oldA.Method).
+				Updates(map[string]interface{}{
+					"v1": api.Path,
+					"v2": api.Method,
+				}).Error; txErr != nil {
+				return txErr
 			}
 		}
-
-	}
+		return tx.Save(&api).Error
+	})
 	if err != nil {
 		return err
 	}
-
-	err = CasbinServiceApp.UpdateCasbinApi(oldA.Path, api.Path, oldA.Method, api.Method)
-	if err != nil {
-		return err
+	if pathChanged {
+		return CasbinServiceApp.FreshCasbin()
 	}
-
-	return global.GVA_DB.Save(&api).Error
+	return nil
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -307,20 +345,24 @@ func (apiService *ApiService) UpdateApi(api system.SysApi) (err error) {
 //@param: apis []model.SysApi
 //@return: err error
 
-func (apiService *ApiService) DeleteApisByIds(ids request.IdsReq) (err error) {
-	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+func (apiService *ApiService) DeleteApisByIds(ids request.IdsReq) error {
+	err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		var apis []system.SysApi
-		err = tx.Find(&apis, "id in ?", ids.Ids).Error
-		if err != nil {
+		if err := tx.Find(&apis, "id in ?", ids.Ids).Error; err != nil {
 			return err
 		}
-		err = tx.Delete(&[]system.SysApi{}, "id in ?", ids.Ids).Error
-		if err != nil {
+		if err := tx.Delete(&[]system.SysApi{}, "id in ?", ids.Ids).Error; err != nil {
 			return err
 		}
 		for _, sysApi := range apis {
-			CasbinServiceApp.ClearCasbin(1, sysApi.Path, sysApi.Method)
+			if err := deleteCasbinRuleOnTx(tx, sysApi.Path, sysApi.Method); err != nil {
+				return err
+			}
 		}
-		return err
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return CasbinServiceApp.FreshCasbin()
 }

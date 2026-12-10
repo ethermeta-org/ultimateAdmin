@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+import{Et as e,Ft as t,Nt as n,Pt as r,Q as i,St as a,bt as o,ct as s,et as c,gt as l,it as u,jt as d,nt as f,ot as p,r as m,v as h}from"./uc-index.cLS9Wck1.js";var g=t({default:()=>_}),_=Object.assign({name:`MenuItem`},{__name:`menuItem`,props:{routerInfo:{default:function(){return null},type:Object}},setup(t){let g=m(),{config:_}=h(g),v=s(`isCollapse`,{default:!1}),y=c(()=>_.value.layout_side_item_height+`px`);return(s,c)=>{let m=o(`el-icon`),h=o(`el-menu-item`);return l(),f(h,{index:t.routerInfo.name,style:n({height:y.value})},{title:e(()=>[p(r(t.routerInfo.meta.title),1)]),default:e(()=>[t.routerInfo.meta.icon?(l(),f(m,{key:0},{default:e(()=>[(l(),f(a(t.routerInfo.meta.icon)))]),_:1})):(l(),u(i,{key:1},[p(r(d(v)?t.routerInfo.meta.title[0]:``),1)],64))]),_:1},8,[`index`,`style`])}}});export{g as n,_ as t};

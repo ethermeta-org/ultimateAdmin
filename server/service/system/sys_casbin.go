@@ -7,10 +7,9 @@ import (
 	"gorm.io/gorm"
 
 	gormadapter "github.com/casbin/gorm-adapter/v3"
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 )
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -51,32 +50,22 @@ func (casbinService *CasbinService) UpdateCasbin(adminAuthorityID, AuthorityID u
 	}
 
 	authorityId := strconv.Itoa(int(AuthorityID))
-	casbinService.ClearCasbin(0, authorityId)
 	rules := [][]string{}
-	//做权限去重处理
+	// 做权限去重处理
 	deduplicateMap := make(map[string]bool)
 	for _, v := range casbinInfos {
-		key := authorityId + v.Path + v.Method
-		if _, ok := deduplicateMap[key]; !ok {
+		key := authorityId + "\x00" + v.Path + "\x00" + v.Method
+		if !deduplicateMap[key] {
 			deduplicateMap[key] = true
 			rules = append(rules, []string{authorityId, v.Path, v.Method})
 		}
 	}
-	if len(rules) == 0 {
-		return nil
-	} // 设置空权限无需调用 AddPolicies 方法
-	e := utils.GetCasbin()
-	if e == nil {
-		return errors.New("casbin enforcer 初始化失败")
-	}
-	success, err := e.AddPolicies(rules)
-	if err != nil {
+	if err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		return casbinService.SyncPolicy(tx, authorityId, rules)
+	}); err != nil {
 		return err
 	}
-	if !success {
-		return errors.New("存在相同api,添加失败,请联系管理员")
-	}
-	return nil
+	return casbinService.FreshCasbin()
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -86,7 +75,7 @@ func (casbinService *CasbinService) UpdateCasbin(adminAuthorityID, AuthorityID u
 //@return: error
 
 func (casbinService *CasbinService) UpdateCasbinApi(oldPath string, newPath string, oldMethod string, newMethod string) error {
-	err := global.GVA_DB.Model(&gormadapter.CasbinRule{}).Where("v1 = ? AND v2 = ?", oldPath, oldMethod).Updates(map[string]interface{}{
+	err := global.GVA_DB.Model(&gormadapter.CasbinRule{}).Where("ptype = 'p' AND v1 = ? AND v2 = ?", oldPath, oldMethod).Updates(map[string]interface{}{
 		"v1": newPath,
 		"v2": newMethod,
 	}).Error
@@ -134,8 +123,9 @@ func (casbinService *CasbinService) ClearCasbin(v int, p ...string) bool {
 	if e == nil {
 		return false
 	}
-	success, _ := e.RemoveFilteredPolicy(v, p...)
-	return success
+	success, err := e.RemoveFilteredPolicy(v, p...)
+	e.InvalidateCache()
+	return err == nil && success
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -169,6 +159,9 @@ func (casbinService *CasbinService) SyncPolicy(db *gorm.DB, authorityId string, 
 //@return: bool
 
 func (casbinService *CasbinService) AddPolicies(db *gorm.DB, rules [][]string) error {
+	if len(rules) == 0 {
+		return nil
+	}
 	var casbinRules []gormadapter.CasbinRule
 	for i := range rules {
 		casbinRules = append(casbinRules, gormadapter.CasbinRule{

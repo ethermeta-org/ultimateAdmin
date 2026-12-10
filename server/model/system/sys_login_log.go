@@ -1,7 +1,7 @@
 package system
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
 )
 
 type SysLoginLog struct {

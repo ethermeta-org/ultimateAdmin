@@ -21,14 +21,22 @@ const showErrorDialog = (data) => {
 }
 
 const handleClose = () => {
+  const code = errorInfo.value?.code
+  const pendingCb = cb
   showError.value = false
   errorInfo.value = null
   cb = null
+  if (code === '401' && pendingCb) {
+    pendingCb('401')
+  }
 }
 
 const handleConfirm = (code) => {
-  cb && cb(code)
-  handleClose()
+  const pendingCb = cb
+  cb = null
+  showError.value = false
+  errorInfo.value = null
+  pendingCb && pendingCb(code)
 }
 
 emitter.on('show-error', showErrorDialog)

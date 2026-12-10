@@ -460,18 +460,6 @@
             <el-button type="primary" size="small" @click="addBtn(form)">
               新增可控按钮
             </el-button>
-            <el-tooltip
-              content="点击查看按钮权限配置文档"
-              placement="top"
-              effect="light"
-            >
-              <el-icon
-                class="cursor-pointer text-blue-500 hover:text-blue-700"
-                @click="toDoc('https://www.gin-vue-admin.com/guide/web/button-auth.html')"
-              >
-                <QuestionFilled />
-              </el-icon>
-            </el-tooltip>
           </div>
         </div>
              <el-table 
@@ -565,7 +553,6 @@
   import { reactive, ref, nextTick } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { QuestionFilled, InfoFilled, Delete } from '@element-plus/icons-vue'
-  import { toDoc } from '@/utils/doc'
   import { toLowerCase } from '@/utils/stringFun'
   import ComponentsCascader from '@/view/superAdmin/menu/components/components-cascader.vue'
 

@@ -5,85 +5,116 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
-	"strconv"
+	"path"
 	"strings"
-	"sync"
 	"time"
+	"unicode/utf8"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
-
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
 
-var respPool sync.Pool
-var bufferSize = 1024
+const (
+	maxAuditBodyLen      = 1024
+	auditTruncatedSuffix = "..."
+	auditSensitiveMarker = "[redacted]"
+	auditFileMarker      = "[file]"
+	auditTruncatedMarker = "[truncated]"
+)
 
-func init() {
-	respPool.New = func() interface{} {
-		return make([]byte, bufferSize)
+var sensitiveAuditSuffixes = []string{
+	"/base/login",
+	"/user/changePassword",
+	"/user/resetPassword",
+	"/user/admin_register",
+}
+
+func isSensitiveAuditPath(p string) bool {
+	cleaned := path.Clean("/" + strings.TrimPrefix(p, "/"))
+	for _, s := range sensitiveAuditSuffixes {
+		if strings.HasSuffix(cleaned, s) {
+			return true
+		}
 	}
+	return false
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + auditTruncatedSuffix
 }
 
 func OperationRecord() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var body []byte
-		var userId int
-		if c.Request.Method != http.MethodGet {
-			var err error
-			body, err = io.ReadAll(c.Request.Body)
+		if c.IsWebsocket() {
+			c.Next()
+			return
+		}
+
+		cleanPath := path.Clean("/" + strings.TrimPrefix(c.Request.URL.Path, "/"))
+		sensitive := isSensitiveAuditPath(cleanPath)
+
+		var recordBody string
+		switch {
+		case sensitive:
+			recordBody = auditSensitiveMarker
+		case strings.Contains(c.GetHeader("Content-Type"), "multipart/form-data"):
+			recordBody = auditFileMarker
+		case c.Request.Method != http.MethodGet && c.Request.Body != nil:
+			orig := c.Request.Body
+			peek, err := io.ReadAll(io.LimitReader(orig, maxAuditBodyLen+1))
 			if err != nil {
 				global.GVA_LOG.Error("read body from request error:", zap.Error(err))
 			} else {
-				c.Request.Body = io.NopCloser(bytes.NewBuffer(body))
-			}
-		} else {
-			query := c.Request.URL.RawQuery
-			query, _ = url.QueryUnescape(query)
-			split := strings.Split(query, "&")
-			m := make(map[string]string)
-			for _, v := range split {
-				kv := strings.Split(v, "=")
-				if len(kv) == 2 {
-					m[kv[0]] = kv[1]
+				c.Request.Body = struct {
+					io.Reader
+					io.Closer
+				}{
+					Reader: io.MultiReader(bytes.NewReader(peek), orig),
+					Closer: orig,
+				}
+				if len(peek) > maxAuditBodyLen {
+					recordBody = auditTruncatedMarker
+				} else {
+					recordBody = string(peek)
 				}
 			}
-			body, _ = json.Marshal(&m)
-		}
-		claims, _ := utils.GetClaims(c)
-		if claims != nil && claims.BaseClaims.ID != 0 {
-			userId = int(claims.BaseClaims.ID)
-		} else {
-			id, err := strconv.Atoi(c.Request.Header.Get("x-user-id"))
-			if err != nil {
-				userId = 0
+		default:
+			q := c.Request.URL.Query()
+			m := make(map[string]string, len(q))
+			for k, vals := range q {
+				if len(vals) > 0 {
+					m[k] = vals[0]
+				}
 			}
-			userId = id
+			encoded, _ := json.Marshal(m)
+			recordBody = truncateUTF8(string(encoded), maxAuditBodyLen)
 		}
+
+		var userId int
+		if claims, err := utils.GetClaims(c); err == nil && claims != nil {
+			userId = int(claims.BaseClaims.ID)
+		}
+
 		record := system.SysOperationRecord{
 			Ip:     c.ClientIP(),
 			Method: c.Request.Method,
-			Path:   c.Request.URL.Path,
+			Path:   cleanPath,
 			Agent:  c.Request.UserAgent(),
-			Body:   "",
 			UserID: userId,
+			Body:   recordBody,
 		}
 
-		// 上传文件时候 中间件日志进行裁断操作
-		if strings.Contains(c.GetHeader("Content-Type"), "multipart/form-data") {
-			record.Body = "[文件]"
-		} else {
-			if len(body) > bufferSize {
-				record.Body = "[超出记录长度]"
-			} else {
-				record.Body = string(body)
-			}
-		}
-
-		writer := responseBodyWriter{
+		writer := &responseBodyWriter{
 			ResponseWriter: c.Writer,
 			body:           &bytes.Buffer{},
 		}
@@ -92,28 +123,15 @@ func OperationRecord() gin.HandlerFunc {
 
 		c.Next()
 
-		latency := time.Since(now)
+		record.Latency = time.Since(now)
 		record.ErrorMessage = c.Errors.ByType(gin.ErrorTypePrivate).String()
 		record.Status = c.Writer.Status()
-		record.Latency = latency
-		record.Resp = writer.body.String()
+		record.Resp = truncateUTF8(writer.body.String(), maxAuditBodyLen)
 
-		if strings.Contains(c.Writer.Header().Get("Pragma"), "public") ||
-			strings.Contains(c.Writer.Header().Get("Expires"), "0") ||
-			strings.Contains(c.Writer.Header().Get("Cache-Control"), "must-revalidate, post-check=0, pre-check=0") ||
-			strings.Contains(c.Writer.Header().Get("Content-Type"), "application/force-download") ||
-			strings.Contains(c.Writer.Header().Get("Content-Type"), "application/octet-stream") ||
-			strings.Contains(c.Writer.Header().Get("Content-Type"), "application/vnd.ms-excel") ||
-			strings.Contains(c.Writer.Header().Get("Content-Type"), "application/download") ||
-			strings.Contains(c.Writer.Header().Get("Content-Disposition"), "attachment") ||
-			strings.Contains(c.Writer.Header().Get("Content-Transfer-Encoding"), "binary") {
-			if len(record.Resp) > bufferSize {
-				// 截断
-				record.Body = "超出记录长度"
+		if global.GVA_DB != nil {
+			if err := global.GVA_DB.Create(&record).Error; err != nil {
+				global.GVA_LOG.Error("create operation record error:", zap.Error(err))
 			}
-		}
-		if err := global.GVA_DB.Create(&record).Error; err != nil {
-			global.GVA_LOG.Error("create operation record error:", zap.Error(err))
 		}
 	}
 }
@@ -123,7 +141,13 @@ type responseBodyWriter struct {
 	body *bytes.Buffer
 }
 
-func (r responseBodyWriter) Write(b []byte) (int, error) {
-	r.body.Write(b)
+func (r *responseBodyWriter) Write(b []byte) (int, error) {
+	if remain := (maxAuditBodyLen + 1) - r.body.Len(); remain > 0 {
+		if len(b) > remain {
+			r.body.Write(b[:remain])
+		} else {
+			r.body.Write(b)
+		}
+	}
 	return r.ResponseWriter.Write(b)
 }

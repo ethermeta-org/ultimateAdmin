@@ -1,20 +1,18 @@
 package request
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
 )
 
-// AddMenuAuthorityInfo Add menu authority info structure
 type AddMenuAuthorityInfo struct {
 	Menus       []system.SysBaseMenu `json:"menus"`
-	AuthorityId uint                 `json:"authorityId"` // 角色ID
+	AuthorityId uint                 `json:"authorityId"`
 }
 
-// SetMenuAuthorities 通过菜单ID全量覆盖关联角色列表
 type SetMenuAuthorities struct {
-	MenuId       uint   `json:"menuId" form:"menuId"`             // 菜单ID
-	AuthorityIds []uint `json:"authorityIds" form:"authorityIds"` // 角色ID列表
+	MenuId       uint   `json:"menuId" form:"menuId"`
+	AuthorityIds []uint `json:"authorityIds" form:"authorityIds"`
 }
 
 func DefaultMenu() []system.SysBaseMenu {
@@ -26,8 +24,8 @@ func DefaultMenu() []system.SysBaseMenu {
 		Component: "view/dashboard/index.vue",
 		Sort:      1,
 		Meta: system.Meta{
-			Title: "仪表盘",
-			Icon:  "setting",
+			Title: "设备概览",
+			Icon:  "odometer",
 		},
 	}}
 }

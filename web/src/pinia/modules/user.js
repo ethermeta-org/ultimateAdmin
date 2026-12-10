@@ -37,12 +37,11 @@ export const useUserStore = defineStore('user', () => {
 
   const setToken = (val) => {
     token.value = val
-    xToken.value = val
-  }
-
-  const NeedInit = async () => {
-    await ClearStorage()
-    await router.push({ name: 'Init', replace: true })
+    if (val) {
+      xToken.set('x-token', val, { path: '/', sameSite: 'lax' })
+    } else {
+      xToken.remove('x-token', { path: '/' })
+    }
   }
 
   const ResetUserInfo = (value = {}) => {
@@ -127,8 +126,7 @@ export const useUserStore = defineStore('user', () => {
   /* 清理数据 */
   const ClearStorage = async () => {
     token.value = ''
-    // 使用remove方法正确删除cookie
-    xToken.remove()
+    xToken.remove('x-token', { path: '/' })
     sessionStorage.clear()
     // 清理所有相关的localStorage项
     localStorage.removeItem('originSetting')
@@ -138,7 +136,6 @@ export const useUserStore = defineStore('user', () => {
   return {
     userInfo,
     token: currentToken,
-    NeedInit,
     ResetUserInfo,
     GetUserInfo,
     LoginIn,

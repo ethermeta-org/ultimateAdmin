@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+.overlay{border-radius:4px}.overlay .el-dialog__header{margin-right:0!important;padding:0!important}.overlay .el-dialog__body{height:50vh;padding:12px!important;overflow:auto!important}.overlay .quick-title{color:#666;margin-top:8px;font-size:12px;font-weight:600}.overlay .quick-input{--un-bg-opacity:1;background-color:rgba(249,250,251,var(--un-bg-opacity));color:#666;box-sizing:border-box;border:none;border-bottom:1px solid #ddd;border-radius:4px 4px 0 0;width:100%;padding:12px 16px;font-size:16px}.dark .overlay .quick-input{--un-bg-opacity:1;background-color:rgba(31,41,55,var(--un-bg-opacity))}.overlay .quick-item{margin:4px 0;padding:8px;font-size:14px}.overlay .quick-item:hover{--un-bg-opacity:1;background-color:rgba(229,231,235,var(--un-bg-opacity));cursor:pointer;border-radius:4px}.dark .overlay .quick-item:hover{--un-bg-opacity:1;background-color:rgba(100,116,139,var(--un-bg-opacity))}

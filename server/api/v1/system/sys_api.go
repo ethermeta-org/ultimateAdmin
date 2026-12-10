@@ -1,13 +1,13 @@
 package system
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
-	systemRes "github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
+	systemRes "github.com/ethermeta-org/ultimateAdmin/server/model/system/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -375,7 +375,10 @@ func (s *SystemApiApi) SetApiRoles(c *gin.Context) {
 		response.FailWithMessage("设置失败"+err.Error(), c)
 		return
 	}
-	// 刷新casbin缓存使策略立即生效
-	_ = casbinService.FreshCasbin()
+	if err := casbinService.FreshCasbin(); err != nil {
+		global.GVA_LOG.Error("刷新权限失败!", zap.Error(err))
+		response.FailWithMessage("设置已保存，但刷新权限失败", c)
+		return
+	}
 	response.OkWithMessage("设置成功", c)
 }

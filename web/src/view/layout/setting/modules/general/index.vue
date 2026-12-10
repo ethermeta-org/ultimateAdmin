@@ -128,23 +128,10 @@
               <Logo />
             </div>
             <div class="flex-1">
-              <h4 class="text-xl font-semibold gva-theme-text-main mb-3">Gin-Vue-Admin</h4>
-              <p class="text-sm gva-theme-text-sub mb-5 leading-relaxed">
-                基于 Vue3 + Gin 的全栈开发基础平台，提供完整的后台管理解决方案
+              <h4 class="text-xl font-semibold gva-theme-text-main mb-3">ultimateController Admin</h4>
+              <p class="text-sm gva-theme-text-sub mb-0 leading-relaxed">
+                嵌入式工业运动与 PLC 控制器设备运维管理门户
               </p>
-              <div class="flex items-center gap-3 text-sm">
-                <a href="https://github.com/flipped-aurora/gin-vue-admin" target="_blank"
-                  class="font-medium transition-colors duration-150 hover:underline"
-                  :style="{ color: config.primaryColor }">
-                  GitHub 仓库
-                </a>
-                <span class="text-gray-400 dark:text-gray-500">·</span>
-                <a href="https://www.gin-vue-admin.com/" target="_blank"
-                  class="font-medium transition-colors duration-150 hover:underline"
-                  :style="{ color: config.primaryColor }">
-                  官方文档
-                </a>
-              </div>
             </div>
           </div>
         </div>
@@ -214,7 +201,7 @@ const handleExportConfig = () => {
 
   const link = document.createElement('a')
   link.href = url
-  link.download = `gin-vue-admin-config-${new Date().toISOString().split('T')[0]}.json`
+  link.download = `uc-admin-config-${new Date().toISOString().split('T')[0]}.json`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

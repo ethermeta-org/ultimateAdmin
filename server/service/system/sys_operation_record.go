@@ -1,10 +1,11 @@
 package system
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 )
 
 //@author: [granty1](https://github.com/granty1)
@@ -59,8 +60,9 @@ func (operationRecordService *OperationRecordService) GetSysOperationRecord(id u
 //@return: list interface{}, total int64, err error
 
 func (operationRecordService *OperationRecordService) GetSysOperationRecordInfoList(info systemReq.SysOperationRecordSearch) (list interface{}, total int64, err error) {
-	limit := info.PageSize
-	offset := info.PageSize * (info.Page - 1)
+	page, pageSize := utils.ClampPageInfo(info.Page, info.PageSize)
+	limit := pageSize
+	offset := pageSize * (page - 1)
 	// 创建db
 	db := global.GVA_DB.Model(&system.SysOperationRecord{})
 	var sysOperationRecords []system.SysOperationRecord

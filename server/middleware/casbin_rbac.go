@@ -1,28 +1,34 @@
 package middleware
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
-	"github.com/gin-gonic/gin"
 	"strconv"
-	"strings"
+
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
+	"github.com/gin-gonic/gin"
 )
 
 // CasbinHandler 拦截器
 func CasbinHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		waitUse, _ := utils.GetClaims(c)
-		//获取请求的PATH
-		path := c.Request.URL.Path
-		obj := strings.TrimPrefix(path, global.GVA_CONFIG.System.RouterPrefix)
-		// 获取请求方法
+		waitUse, err := utils.GetClaims(c)
+		if err != nil || waitUse == nil {
+			response.NoAuth("未登录或非法访问", c)
+			c.Abort()
+			return
+		}
+		e := utils.GetCasbin()
+		if e == nil {
+			response.FailWithMessage("权限引擎未初始化", c)
+			c.Abort()
+			return
+		}
+		obj := utils.CleanCasbinObj(c.Request.URL.Path, global.GVA_CONFIG.System.RouterPrefix)
 		act := c.Request.Method
-		// 获取用户的角色
 		sub := strconv.Itoa(int(waitUse.AuthorityId))
-		e := utils.GetCasbin() // 判断策略中是否存在
-		success, _ := e.Enforce(sub, obj, act)
-		if !success {
+		success, enfErr := e.Enforce(sub, obj, act)
+		if enfErr != nil || !success {
 			response.FailWithDetailed(gin.H{}, "权限不足", c)
 			c.Abort()
 			return

@@ -1,12 +1,12 @@
 package system
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
-	systemRes "github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
+	systemRes "github.com/ethermeta-org/ultimateAdmin/server/model/system/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -37,7 +37,7 @@ func (a *AuthorityApi) CreateAuthority(c *gin.Context) {
 		return
 	}
 
-	if *authority.ParentId == 0 && global.GVA_CONFIG.System.UseStrictAuth {
+	if (authority.ParentId == nil || *authority.ParentId == 0) && global.GVA_CONFIG.System.UseStrictAuth {
 		authority.ParentId = utils.Pointer(utils.GetUserAuthorityId(c))
 	}
 
@@ -117,7 +117,11 @@ func (a *AuthorityApi) DeleteAuthority(c *gin.Context) {
 		response.FailWithMessage("删除失败"+err.Error(), c)
 		return
 	}
-	_ = casbinService.FreshCasbin()
+	if err = casbinService.FreshCasbin(); err != nil {
+		global.GVA_LOG.Error("刷新权限失败!", zap.Error(err))
+		response.FailWithMessage("删除已执行，但刷新权限失败", c)
+		return
+	}
 	response.OkWithMessage("删除成功", c)
 }
 

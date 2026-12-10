@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+import{gt as e,it as t,jt as n,nt as r,r as i,rt as a,v as o}from"./uc-index.cLS9Wck1.js";import{t as s}from"./uc-normalMode.XfrfQxwQ.js";import{t as c}from"./uc-headMode.Gcg-YZTM.js";import{t as l}from"./uc-combinationMode.BI9UT0DQ.js";import{t as u}from"./uc-sidebarMode.BnVk4As_.js";var d={__name:`index`,props:{mode:{type:String,default:`normal`}},setup(d){let f=i(),{config:p,device:m}=o(f);return(i,o)=>(e(),t(`div`,null,[n(p).side_mode===`normal`||n(m)===`mobile`&&n(p).side_mode==`head`||n(m)===`mobile`&&n(p).side_mode==`combination`||n(m)===`mobile`&&n(p).side_mode==`sidebar`?(e(),r(s,{key:0})):a(``,!0),n(p).side_mode===`head`&&n(m)!==`mobile`?(e(),r(c,{key:1})):a(``,!0),n(p).side_mode===`combination`&&n(m)!==`mobile`?(e(),r(l,{key:2,mode:d.mode},null,8,[`mode`])):a(``,!0),n(p).side_mode===`sidebar`&&n(m)!==`mobile`?(e(),r(u,{key:3})):a(``,!0)]))}};export{d as default};

@@ -6,7 +6,6 @@
       @click="handleReload"
     />
     <Screenfull class="search-icon" />
-    <div class="gvaIcon gvaIcon-customer-service" @click="toService" />
     <el-switch
       v-model="isDark"
       :active-action-icon="Moon"
@@ -20,7 +19,7 @@
   import Screenfull from '@/view/layout/screenfull/index.vue'
   import { emitter } from '@/utils/bus.js'
   import { Sunny, Moon } from '@element-plus/icons-vue'
-  import { ref, watchEffect } from 'vue'
+  import { ref, watchEffect, onBeforeUnmount } from 'vue'
 
   defineOptions({
     name: 'BtnBox'
@@ -37,16 +36,25 @@
     }
   })
   const reload = ref(false)
+  let reloadTimer = null
   const handleReload = () => {
     reload.value = true
     emitter.emit('reload')
-    setTimeout(() => {
+    if (reloadTimer) {
+      clearTimeout(reloadTimer)
+    }
+    reloadTimer = setTimeout(() => {
       reload.value = false
+      reloadTimer = null
     }, 500)
   }
-  const toService = () => {
-    window.open('https://support.qq.com/product/371961')
-  }
+
+  onBeforeUnmount(() => {
+    if (reloadTimer) {
+      clearTimeout(reloadTimer)
+      reloadTimer = null
+    }
+  })
 
   const handleDarkSwitch = (e) => {
     isDark.value = e

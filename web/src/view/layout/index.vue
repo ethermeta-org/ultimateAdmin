@@ -59,7 +59,7 @@
   import GvaTabs from './tabs/index.vue'
   import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
   import { emitter } from '@/utils/bus.js'
-  import { ref, onMounted, nextTick, reactive, watchEffect } from 'vue'
+  import { ref, onMounted, onBeforeUnmount, nextTick, reactive, watchEffect } from 'vue'
   import { useRouter, useRoute } from 'vue-router'
   import { useRouterStore } from '@/pinia/modules/router'
   import { useUserStore } from '@/pinia/modules/user'
@@ -103,6 +103,7 @@
       window.clearTimeout(reloadTimer)
     }
     reloadTimer = window.setTimeout(async () => {
+      reloadTimer = null
       if (route.meta.keepAlive) {
         reloadFlag.value = false
         await nextTick()
@@ -113,6 +114,14 @@
       }
     }, 400)
   }
+
+  onBeforeUnmount(() => {
+    emitter.off('reload', reload)
+    if (reloadTimer) {
+      window.clearTimeout(reloadTimer)
+      reloadTimer = null
+    }
+  })
 </script>
 
 <style lang="scss"></style>

@@ -1,41 +1,65 @@
 package initialize
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/config"
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/initialize/internal"
+	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/ethermeta-org/ultimateAdmin/server/config"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/initialize/internal"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
 
-// GormSqlite 初始化Sqlite数据库
-func GormSqlite() *gorm.DB {
-	s := global.GVA_CONFIG.Sqlite
-	return initSqliteDatabase(s)
+const (
+	sqliteDirPerm       os.FileMode = 0o700
+	sqliteFilePerm      os.FileMode = 0o600
+	sqliteMaxIdleConns              = 1
+	sqliteMaxOpenConns              = 1
+	sqliteBusyTimeoutMs             = 5000
+)
+
+func GormSqlite() (*gorm.DB, error) {
+	return initSqliteDatabase(global.GVA_CONFIG.Sqlite)
 }
 
-// GormSqliteByConfig 初始化Sqlite数据库用过传入配置
-func GormSqliteByConfig(s config.Sqlite) *gorm.DB {
-	return initSqliteDatabase(s)
-}
-
-// initSqliteDatabase 初始化Sqlite数据库辅助函数
-func initSqliteDatabase(s config.Sqlite) *gorm.DB {
+func initSqliteDatabase(s config.Sqlite) (*gorm.DB, error) {
 	if s.Dbname == "" {
-		return nil
+		return nil, fmt.Errorf("sqlite dbname is empty")
 	}
-
-	// 数据库配置
-	general := s.GeneralDB
-	if db, err := gorm.Open(sqlite.Open(s.Dsn()), internal.Gorm.Config(general)); err != nil {
-		panic(err)
-	} else {
-		sqlDB, _ := db.DB()
-		sqlDB.SetMaxIdleConns(s.MaxIdleConns)
-		sqlDB.SetMaxOpenConns(s.MaxOpenConns)
+	dbPath := s.Dsn()
+	if err := os.MkdirAll(filepath.Dir(dbPath), sqliteDirPerm); err != nil {
+		return nil, fmt.Errorf("create sqlite dir: %w", err)
+	}
+	if err := os.Chmod(filepath.Dir(dbPath), sqliteDirPerm); err != nil {
+		return nil, fmt.Errorf("chmod sqlite dir: %w", err)
+	}
+	// Pass per-connection pragmas in the DSN so any reconnected handle keeps WAL + busy_timeout + FK enforcement.
+	dsn := fmt.Sprintf(
+		"%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)",
+		dbPath, sqliteBusyTimeoutMs,
+	)
+	db, err := gorm.Open(sqlite.Open(dsn), internal.Gorm.Config(s.GeneralDB))
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite %s: %w", dbPath, err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("get sql.DB: %w", err)
+	}
+	// Single writer connection prevents SQLITE_BUSY under concurrent HTTP requests.
+	sqlDB.SetMaxIdleConns(sqliteMaxIdleConns)
+	sqlDB.SetMaxOpenConns(sqliteMaxOpenConns)
+	if s.ConnMaxLifetime > 0 {
 		sqlDB.SetConnMaxLifetime(time.Duration(s.ConnMaxLifetime) * time.Second)
-		return db
 	}
+	if _, err := os.Stat(dbPath); err == nil {
+		if err := os.Chmod(dbPath, sqliteFilePerm); err != nil {
+			_ = sqlDB.Close()
+			return nil, fmt.Errorf("chmod sqlite file: %w", err)
+		}
+	}
+	return db, nil
 }

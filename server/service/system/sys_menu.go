@@ -2,9 +2,9 @@ package system
 
 import (
 	"errors"
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
 	"gorm.io/gorm"
 	"strconv"
 )
@@ -249,11 +249,13 @@ func (menuService *MenuService) AddMenuAuthority(menus []system.SysBaseMenu, adm
 	}
 
 	var authority system.SysAuthority
-	_ = global.GVA_DB.First(&authority, "authority_id = ?", adminAuthorityID).Error
+	if err = global.GVA_DB.First(&authority, "authority_id = ?", adminAuthorityID).Error; err != nil {
+		return err
+	}
 	var menuIds []string
 
 	// 当开启了严格的树角色并且父角色不为0时需要进行菜单筛选
-	if global.GVA_CONFIG.System.UseStrictAuth && *authority.ParentId != 0 {
+	if global.GVA_CONFIG.System.UseStrictAuth && authority.ParentId != nil && *authority.ParentId != 0 {
 		var authorityMenus []system.SysAuthorityMenu
 		err = global.GVA_DB.Where("sys_authority_authority_id = ?", adminAuthorityID).Find(&authorityMenus).Error
 		if err != nil {

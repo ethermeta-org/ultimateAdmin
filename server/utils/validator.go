@@ -12,21 +12,24 @@ type Rules map[string][]string
 
 type RulesMap map[string]Rules
 
-var CustomizeMap = make(map[string]Rules)
+const (
+	DefaultPage     = 1
+	DefaultPageSize = 10
+	MaxPageSize     = 100
+)
 
-//@author: [piexlmax](https://github.com/piexlmax)
-//@function: RegisterRule
-//@description: 注册自定义规则方案建议在路由初始化层即注册
-//@param: key string, rule Rules
-//@return: err error
-
-func RegisterRule(key string, rule Rules) (err error) {
-	if CustomizeMap[key] != nil {
-		return errors.New(key + "已注册,无法重复注册")
-	} else {
-		CustomizeMap[key] = rule
-		return nil
+// ClampPageInfo enforces sane pagination bounds so callers cannot pass pageSize=-1 to dump tables.
+func ClampPageInfo(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = DefaultPage
 	}
+	switch {
+	case pageSize <= 0:
+		pageSize = DefaultPageSize
+	case pageSize > MaxPageSize:
+		pageSize = MaxPageSize
+	}
+	return page, pageSize
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)

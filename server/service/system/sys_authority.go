@@ -4,12 +4,12 @@ import (
 	"errors"
 	"strconv"
 
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system/response"
 	"gorm.io/gorm"
 )
 
@@ -129,7 +129,7 @@ func (authorityService *AuthorityService) UpdateAuthority(auth system.SysAuthori
 //@return: err error
 
 func (authorityService *AuthorityService) DeleteAuthority(auth *system.SysAuthority) error {
-	if errors.Is(global.GVA_DB.Debug().Preload("Users").First(&auth).Error, gorm.ErrRecordNotFound) {
+	if errors.Is(global.GVA_DB.Preload("Users").First(&auth).Error, gorm.ErrRecordNotFound) {
 		return errors.New("该角色不存在")
 	}
 	if len(auth.Users) != 0 {
@@ -193,12 +193,12 @@ func (authorityService *AuthorityService) GetAuthorityInfoList(authorityID uint)
 	db := global.GVA_DB.Model(&system.SysAuthority{})
 	if global.GVA_CONFIG.System.UseStrictAuth {
 		// 当开启了严格树形结构后
-		if *authority.ParentId == 0 {
+		if authority.ParentId == nil || *authority.ParentId == 0 {
 			// 只有顶级角色可以修改自己的权限和以下权限
 			err = db.Preload("DataAuthorityId").Where("authority_id = ?", authorityID).Find(&authorities).Error
 		} else {
 			// 非顶级角色只能修改以下权限
-			err = db.Debug().Preload("DataAuthorityId").Where("parent_id = ?", authorityID).Find(&authorities).Error
+			err = db.Preload("DataAuthorityId").Where("parent_id = ?", authorityID).Find(&authorities).Error
 		}
 	} else {
 		err = db.Preload("DataAuthorityId").Where("parent_id = ?", "0").Find(&authorities).Error
@@ -230,7 +230,7 @@ func (authorityService *AuthorityService) GetStructAuthorityList(authorityID uin
 			}
 		}
 	}
-	if *auth.ParentId == 0 {
+	if auth.ParentId != nil && *auth.ParentId == 0 {
 		list = append(list, authorityID)
 	}
 	return list, err
@@ -289,9 +289,10 @@ func (authorityService *AuthorityService) SetDataAuthority(adminAuthorityID uint
 	}
 
 	var s system.SysAuthority
-	global.GVA_DB.Preload("DataAuthorityId").First(&s, "authority_id = ?", auth.AuthorityId)
-	err := global.GVA_DB.Model(&s).Association("DataAuthorityId").Replace(&auth.DataAuthorityId)
-	return err
+	if err := global.GVA_DB.Preload("DataAuthorityId").First(&s, "authority_id = ?", auth.AuthorityId).Error; err != nil {
+		return err
+	}
+	return global.GVA_DB.Model(&s).Association("DataAuthorityId").Replace(&auth.DataAuthorityId)
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -302,9 +303,10 @@ func (authorityService *AuthorityService) SetDataAuthority(adminAuthorityID uint
 
 func (authorityService *AuthorityService) SetMenuAuthority(auth *system.SysAuthority) error {
 	var s system.SysAuthority
-	global.GVA_DB.Preload("SysBaseMenus").First(&s, "authority_id = ?", auth.AuthorityId)
-	err := global.GVA_DB.Model(&s).Association("SysBaseMenus").Replace(&auth.SysBaseMenus)
-	return err
+	if err := global.GVA_DB.Preload("SysBaseMenus").First(&s, "authority_id = ?", auth.AuthorityId).Error; err != nil {
+		return err
+	}
+	return global.GVA_DB.Model(&s).Association("SysBaseMenus").Replace(&auth.SysBaseMenus)
 }
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -328,6 +330,9 @@ func (authorityService *AuthorityService) GetParentAuthorityID(authorityID uint)
 	err = global.GVA_DB.Where("authority_id = ?", authorityID).First(&authority).Error
 	if err != nil {
 		return
+	}
+	if authority.ParentId == nil {
+		return 0, nil
 	}
 	return *authority.ParentId, nil
 }
@@ -360,9 +365,14 @@ func (authorityService *AuthorityService) SetRoleUsers(authorityId uint, userIds
 			currentSet[r.SysUserId] = struct{}{}
 		}
 
-		targetSet := make(map[uint]struct{})
+		targetSet := make(map[uint]struct{}, len(userIds))
+		uniqueUserIDs := make([]uint, 0, len(userIds))
 		for _, id := range userIds {
+			if _, seen := targetSet[id]; seen {
+				continue
+			}
 			targetSet[id] = struct{}{}
+			uniqueUserIDs = append(uniqueUserIDs, id)
 		}
 
 		// 2. 删除该角色所有已有的用户关联
@@ -370,22 +380,23 @@ func (authorityService *AuthorityService) SetRoleUsers(authorityId uint, userIds
 			return err
 		}
 
-		// 3. 对被移除的用户：若该角色是其主角色，则将主角色切换为其剩余的其他角色
+		// 3. 对被移除的用户：禁止移除其唯一角色，否则切换为其剩余的其他角色
 		for userId := range currentSet {
 			if _, ok := targetSet[userId]; ok {
-				continue // 仍在目标列表中，不处理
+				continue
+			}
+			var another system.SysUserAuthority
+			if err := tx.Where("sys_user_id = ?", userId).First(&another).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errors.New("不能移除用户的最后一个角色")
+				}
+				return err
 			}
 			var user system.SysUser
 			if err := tx.First(&user, "id = ?", userId).Error; err != nil {
-				continue
+				return err
 			}
 			if user.AuthorityId == authorityId {
-				// 从剩余关联（已删除当前角色后）中找另一个角色作为主角色
-				var another system.SysUserAuthority
-				if err := tx.Where("sys_user_id = ?", userId).First(&another).Error; err != nil {
-					// 没有其他角色，主角色保持不变，不做处理
-					continue
-				}
 				if err := tx.Model(&system.SysUser{}).Where("id = ?", userId).
 					Update("authority_id", another.SysAuthorityAuthorityId).Error; err != nil {
 					return err
@@ -394,9 +405,9 @@ func (authorityService *AuthorityService) SetRoleUsers(authorityId uint, userIds
 		}
 
 		// 4. 批量插入新的关联记录
-		if len(userIds) > 0 {
-			newRecords := make([]system.SysUserAuthority, 0, len(userIds))
-			for _, userId := range userIds {
+		if len(uniqueUserIDs) > 0 {
+			newRecords := make([]system.SysUserAuthority, 0, len(uniqueUserIDs))
+			for _, userId := range uniqueUserIDs {
 				newRecords = append(newRecords, system.SysUserAuthority{
 					SysUserId:               userId,
 					SysAuthorityAuthorityId: authorityId,

@@ -2,66 +2,93 @@ package utils
 
 import (
 	"net"
-	"time"
+	"net/http"
+	"net/url"
+	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
-func ClearToken(c *gin.Context) {
-	// 增加cookie x-token 向来源的web添加
+const cookieDeleteMaxAge = -1
+
+// VerifyActiveUser confirms a user still exists, is active, and holds the expected authority.
+func VerifyActiveUser(db *gorm.DB, userID, authorityID uint) bool {
+	if db == nil {
+		return true
+	}
+	var row struct {
+		Enable      int
+		AuthorityId uint
+	}
+	err := db.Model(&system.SysUser{}).
+		Select("enable, authority_id").
+		Where("id = ?", userID).
+		First(&row).Error
+	return err == nil && row.Enable == system.UserEnableActive && row.AuthorityId == authorityID
+}
+
+func setAuthCookie(c *gin.Context, token string, maxAge int) {
 	host, _, err := net.SplitHostPort(c.Request.Host)
 	if err != nil {
 		host = c.Request.Host
 	}
-
+	secure := c.Request.TLS != nil
+	c.SetSameSite(http.SameSiteLaxMode)
 	if net.ParseIP(host) != nil {
-		c.SetCookie("x-token", "", -1, "/", "", false, false)
-	} else {
-		c.SetCookie("x-token", "", -1, "/", host, false, false)
+		c.SetCookie("x-token", token, maxAge, "/", "", secure, false)
+		return
 	}
+	c.SetCookie("x-token", token, maxAge, "/", host, secure, false)
+}
+
+func ClearToken(c *gin.Context) {
+	setAuthCookie(c, "", cookieDeleteMaxAge)
 }
 
 func SetToken(c *gin.Context, token string, maxAge int) {
-	// 增加cookie x-token 向来源的web添加
-	host, _, err := net.SplitHostPort(c.Request.Host)
-	if err != nil {
-		host = c.Request.Host
-	}
+	setAuthCookie(c, token, maxAge)
+}
 
-	if net.ParseIP(host) != nil {
-		c.SetCookie("x-token", token, maxAge, "/", "", false, false)
-	} else {
-		c.SetCookie("x-token", token, maxAge, "/", host, false, false)
+// SameOriginRequest verifies Origin (scheme and host) matches the incoming request host and TLS state.
+func SameOriginRequest(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
 	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	wantScheme := "http"
+	if r.TLS != nil {
+		wantScheme = "https"
+	}
+	return strings.EqualFold(u.Scheme, wantScheme) && strings.EqualFold(u.Host, r.Host)
 }
 
 func GetToken(c *gin.Context) string {
 	token := c.Request.Header.Get("x-token")
 	if token == "" {
-		j := NewJWT()
 		token, _ = c.Cookie("x-token")
-		claims, err := j.ParseToken(token)
-		if err != nil {
-			global.GVA_LOG.Error("重新写入cookie token失败,未能成功解析token,请检查请求头是否存在x-token且claims是否为规定结构")
-			return token
-		}
-		SetToken(c, token, int(claims.ExpiresAt.Unix()-time.Now().Unix()))
 	}
 	return token
 }
 
 func GetClaims(c *gin.Context) (*systemReq.CustomClaims, error) {
-	token := GetToken(c)
-	j := NewJWT()
-	claims, err := j.ParseToken(token)
-	if err != nil {
-		global.GVA_LOG.Error("从Gin的Context中获取从jwt解析信息失败, 请检查请求头是否存在x-token且claims是否为规定结构")
+	if cached, exists := c.Get("claims"); exists {
+		if claims, ok := cached.(*systemReq.CustomClaims); ok && claims != nil {
+			return claims, nil
+		}
 	}
-	return claims, err
+	token := GetToken(c)
+	if token == "" {
+		return nil, TokenInvalid
+	}
+	return NewJWT().ParseToken(token)
 }
 
 // GetUserID 从Gin的Context中获取从jwt解析出来的用户ID

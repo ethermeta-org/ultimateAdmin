@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -31,7 +31,11 @@ func (userService *UserService) Register(u system.SysUser) (userInter system.Sys
 		return userInter, errors.New("用户名已注册")
 	}
 	// 否则 附加uuid 密码hash加密 注册
-	u.Password = utils.BcryptHash(u.Password)
+	hashed, err := utils.BcryptHash(u.Password)
+	if err != nil {
+		return userInter, err
+	}
+	u.Password = hashed
 	u.UUID = uuid.New()
 	err = global.GVA_DB.Create(&u).Error
 	return u, err
@@ -75,7 +79,10 @@ func (userService *UserService) ChangePassword(u *system.SysUser, newPassword st
 	if ok := utils.BcryptCheck(u.Password, user.Password); !ok {
 		return errors.New("原密码错误")
 	}
-	pwd := utils.BcryptHash(newPassword)
+	pwd, err := utils.BcryptHash(newPassword)
+	if err != nil {
+		return err
+	}
 	err = global.GVA_DB.Model(&user).Update("password", pwd).Error
 	return err
 }
@@ -87,8 +94,9 @@ func (userService *UserService) ChangePassword(u *system.SysUser, newPassword st
 //@return: err error, list interface{}, total int64
 
 func (userService *UserService) GetUserInfoList(info systemReq.GetUserList) (list interface{}, total int64, err error) {
-	limit := info.PageSize
-	offset := info.PageSize * (info.Page - 1)
+	page, pageSize := utils.ClampPageInfo(info.Page, info.PageSize)
+	limit := pageSize
+	offset := pageSize * (page - 1)
 	db := global.GVA_DB.Model(&system.SysUser{})
 	var userList []system.SysUser
 
@@ -140,8 +148,11 @@ func (userService *UserService) GetUserInfoList(info systemReq.GetUserList) (lis
 func (userService *UserService) SetUserAuthority(id uint, authorityId uint) (err error) {
 
 	assignErr := global.GVA_DB.Where("sys_user_id = ? AND sys_authority_authority_id = ?", id, authorityId).First(&system.SysUserAuthority{}).Error
-	if errors.Is(assignErr, gorm.ErrRecordNotFound) {
-		return errors.New("该用户无此角色")
+	if assignErr != nil {
+		if errors.Is(assignErr, gorm.ErrRecordNotFound) {
+			return errors.New("该用户无此角色")
+		}
+		return assignErr
 	}
 
 	var authority system.SysAuthority
@@ -187,6 +198,14 @@ func (userService *UserService) SetUserAuthority(id uint, authorityId uint) (err
 //@return: err error
 
 func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, authorityIds []uint) (err error) {
+	if len(authorityIds) == 0 {
+		return errors.New("角色列表不能为空")
+	}
+	for _, v := range authorityIds {
+		if e := AuthorityServiceApp.CheckAuthorityIDAuth(adminAuthorityID, v); e != nil {
+			return e
+		}
+	}
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		var user system.SysUser
 		TxErr := tx.Where("id = ?", id).First(&user).Error
@@ -198,12 +217,8 @@ func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, au
 		if TxErr != nil {
 			return TxErr
 		}
-		var useAuthority []system.SysUserAuthority
+		useAuthority := make([]system.SysUserAuthority, 0, len(authorityIds))
 		for _, v := range authorityIds {
-			e := AuthorityServiceApp.CheckAuthorityIDAuth(adminAuthorityID, v)
-			if e != nil {
-				return e
-			}
 			useAuthority = append(useAuthority, system.SysUserAuthority{
 				SysUserId: id, SysAuthorityAuthorityId: v,
 			})
@@ -298,39 +313,10 @@ func (userService *UserService) GetUserInfo(uuid uuid.UUID) (user system.SysUser
 	return reqUser, err
 }
 
-//@author: [SliverHorn](https://github.com/SliverHorn)
-//@function: FindUserById
-//@description: 通过id获取用户信息
-//@param: id int
-//@return: err error, user *model.SysUser
-
-func (userService *UserService) FindUserById(id int) (user *system.SysUser, err error) {
-	var u system.SysUser
-	err = global.GVA_DB.Where("id = ?", id).First(&u).Error
-	return &u, err
-}
-
-//@author: [SliverHorn](https://github.com/SliverHorn)
-//@function: FindUserByUuid
-//@description: 通过uuid获取用户信息
-//@param: uuid string
-//@return: err error, user *model.SysUser
-
-func (userService *UserService) FindUserByUuid(uuid string) (user *system.SysUser, err error) {
-	var u system.SysUser
-	if err = global.GVA_DB.Where("uuid = ?", uuid).First(&u).Error; err != nil {
-		return &u, errors.New("用户不存在")
+func (userService *UserService) ResetPassword(ID uint, password string) error {
+	hashed, err := utils.BcryptHash(password)
+	if err != nil {
+		return err
 	}
-	return &u, nil
-}
-
-//@author: [piexlmax](https://github.com/piexlmax)
-//@function: ResetPassword
-//@description: 修改用户密码
-//@param: ID uint
-//@return: err error
-
-func (userService *UserService) ResetPassword(ID uint, password string) (err error) {
-	err = global.GVA_DB.Model(&system.SysUser{}).Where("id = ?", ID).Update("password", utils.BcryptHash(password)).Error
-	return err
+	return global.GVA_DB.Model(&system.SysUser{}).Where("id = ?", ID).Update("password", hashed).Error
 }

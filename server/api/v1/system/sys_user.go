@@ -2,20 +2,22 @@ package system
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
-	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
-	systemRes "github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/system"
+	systemReq "github.com/ethermeta-org/ultimateAdmin/server/model/system/request"
+	systemRes "github.com/ethermeta-org/ultimateAdmin/server/model/system/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
+
+const captchaAttemptStep = 1
 
 // Login
 // @Tags     Base
@@ -49,7 +51,7 @@ func (b *BaseApi) Login(c *gin.Context) {
 	var oc bool = openCaptcha == 0 || openCaptcha < interfaceToInt(v)
 	if oc && (l.Captcha == "" || l.CaptchaId == "" || !store.Verify(l.CaptchaId, l.Captcha, true)) {
 		// 验证码次数+1
-		global.BlackCache.Increment(key, 1)
+		global.BlackCache.Increment(key, captchaAttemptStep)
 		response.FailWithMessage("验证码错误", c)
 		// 记录登录失败日志
 		loginLogService.CreateLoginLog(system.SysLoginLog{
@@ -67,7 +69,7 @@ func (b *BaseApi) Login(c *gin.Context) {
 	if err != nil {
 		global.GVA_LOG.Error("登陆失败! 用户名不存在或者密码错误!", zap.Error(err))
 		// 验证码次数+1
-		global.BlackCache.Increment(key, 1)
+		global.BlackCache.Increment(key, captchaAttemptStep)
 		response.FailWithMessage("用户名不存在或者密码错误", c)
 		// 记录登录失败日志
 		loginLogService.CreateLoginLog(system.SysLoginLog{
@@ -79,10 +81,10 @@ func (b *BaseApi) Login(c *gin.Context) {
 		})
 		return
 	}
-	if user.Enable != 1 {
+	if user.Enable != system.UserEnableActive {
 		global.GVA_LOG.Error("登陆失败! 用户被禁止登录!")
 		// 验证码次数+1
-		global.BlackCache.Increment(key, 1)
+		global.BlackCache.Increment(key, captchaAttemptStep)
 		response.FailWithMessage("用户被禁止登录", c)
 		// 记录登录失败日志
 		loginLogService.CreateLoginLog(system.SysLoginLog{
@@ -115,49 +117,12 @@ func (b *BaseApi) TokenNext(c *gin.Context, user system.SysUser) {
 		UserID:   user.ID,
 		ErrorMessage: "登录成功",
 	})
-	if !global.GVA_CONFIG.System.UseMultipoint {
-		utils.SetToken(c, token, int(claims.RegisteredClaims.ExpiresAt.Unix()-time.Now().Unix()))
-		response.OkWithDetailed(systemRes.LoginResponse{
-			User:      user,
-			Token:     token,
-			ExpiresAt: claims.RegisteredClaims.ExpiresAt.Unix() * 1000,
-		}, "登录成功", c)
-		return
-	}
-
-	if jwtStr, err := jwtService.GetRedisJWT(user.Username); err == redis.Nil {
-		if err := utils.SetRedisJWT(token, user.Username); err != nil {
-			global.GVA_LOG.Error("设置登录状态失败!", zap.Error(err))
-			response.FailWithMessage("设置登录状态失败", c)
-			return
-		}
-		utils.SetToken(c, token, int(claims.RegisteredClaims.ExpiresAt.Unix()-time.Now().Unix()))
-		response.OkWithDetailed(systemRes.LoginResponse{
-			User:      user,
-			Token:     token,
-			ExpiresAt: claims.RegisteredClaims.ExpiresAt.Unix() * 1000,
-		}, "登录成功", c)
-	} else if err != nil {
-		global.GVA_LOG.Error("设置登录状态失败!", zap.Error(err))
-		response.FailWithMessage("设置登录状态失败", c)
-	} else {
-		var blackJWT system.JwtBlacklist
-		blackJWT.Jwt = jwtStr
-		if err := jwtService.JsonInBlacklist(blackJWT); err != nil {
-			response.FailWithMessage("jwt作废失败", c)
-			return
-		}
-		if err := utils.SetRedisJWT(token, user.GetUsername()); err != nil {
-			response.FailWithMessage("设置登录状态失败", c)
-			return
-		}
-		utils.SetToken(c, token, int(claims.RegisteredClaims.ExpiresAt.Unix()-time.Now().Unix()))
-		response.OkWithDetailed(systemRes.LoginResponse{
-			User:      user,
-			Token:     token,
-			ExpiresAt: claims.RegisteredClaims.ExpiresAt.Unix() * 1000,
-		}, "登录成功", c)
-	}
+	utils.SetToken(c, token, int(claims.RegisteredClaims.ExpiresAt.Unix()-time.Now().Unix()))
+	response.OkWithDetailed(systemRes.LoginResponse{
+		User:      user,
+		Token:     token,
+		ExpiresAt: claims.RegisteredClaims.ExpiresAt.UnixMilli(),
+	}, "登录成功", c)
 }
 
 // Register
@@ -247,6 +212,7 @@ func (b *BaseApi) GetUserList(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	pageInfo.Page, pageInfo.PageSize = utils.ClampPageInfo(pageInfo.Page, pageInfo.PageSize)
 	list, total, err := userService.GetUserInfoList(pageInfo)
 	if err != nil {
 		global.GVA_LOG.Error("获取失败!", zap.Error(err))
@@ -289,11 +255,20 @@ func (b *BaseApi) SetUserAuthority(c *gin.Context) {
 		return
 	}
 	claims := utils.GetUserInfo(c)
+	if claims == nil || claims.ExpiresAt == nil {
+		response.NoAuth("未登录或登录已过期", c)
+		return
+	}
+	if oldToken := utils.GetToken(c); oldToken != "" {
+		if bErr := jwtService.JsonInBlacklist(system.JwtBlacklist{Jwt: oldToken}); bErr != nil {
+			global.GVA_LOG.Warn("作废旧token失败", zap.Error(bErr))
+		}
+	}
 	claims.AuthorityId = sua.AuthorityId
 	token, err := utils.NewJWT().CreateToken(*claims)
 	if err != nil {
 		global.GVA_LOG.Error("修改失败!", zap.Error(err))
-		response.FailWithMessage(err.Error(), c)
+		response.FailWithMessage("签发新令牌失败", c)
 		return
 	}
 	c.Header("new-token", token)
@@ -436,7 +411,6 @@ func (b *BaseApi) SetSelfInfo(c *gin.Context) {
 		HeaderImg: user.HeaderImg,
 		Phone:     user.Phone,
 		Email:     user.Email,
-		Enable:    user.Enable,
 	})
 	if err != nil {
 		global.GVA_LOG.Error("设置失败!", zap.Error(err))
@@ -506,10 +480,14 @@ func (b *BaseApi) ResetPassword(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	if rps.ID == 0 || strings.TrimSpace(rps.Password) == "" {
+		response.FailWithMessage("ID和密码不能为空", c)
+		return
+	}
 	err = userService.ResetPassword(rps.ID, rps.Password)
 	if err != nil {
 		global.GVA_LOG.Error("重置失败!", zap.Error(err))
-		response.FailWithMessage("重置失败"+err.Error(), c)
+		response.FailWithMessage("重置失败: 请检查密码格式与长度", c)
 		return
 	}
 	response.OkWithMessage("重置成功", c)

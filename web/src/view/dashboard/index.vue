@@ -1,145 +1,226 @@
 ﻿<template>
-  <div class="h-full gva-container2 overflow-auto bg-slate-50/60 dark:bg-slate-900">
-    <div class="space-y-4 p-4 lg:p-6">
-      <section
-        class="relative overflow-hidden rounded-xl border border-slate-200/80 bg-white px-5 py-6 shadow-sm dark:border-slate-700 dark:bg-slate-800"
-      >
-        
-        <div class="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p class="text-xs tracking-[0.2em] text-slate-500 dark:text-slate-400">DASHBOARD</p>
-            <h1 class="mt-2 text-xl font-semibold text-slate-900 dark:text-slate-100 lg:text-2xl">
-              欢迎回来，开始今天的Coding节奏
-            </h1>
-            <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              {{ today }} · 已为你聚合核心业务数据、插件动态和系统公告
-            </p>
+  <div class="p-4 space-y-4">
+    <!-- Top Banner -->
+    <el-card shadow="never">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-3">
+            <h2 class="text-xl font-bold m-0">{{ overview.nodeName || 'ultimateController' }}</h2>
+            <el-tag :type="overview.agentAvailable ? 'success' : overview.simulated ? 'warning' : 'danger'">
+              {{ overview.agentAvailable ? 'Agent 在线' : overview.simulated ? '独立模拟模式' : 'Agent 离线' }}
+            </el-tag>
+            <el-tag v-if="overview.tlsEnabled" type="info">gRPC TLS</el-tag>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <el-button type="primary" class="!ml-0" @click="goLicensedDemo">
-              <el-icon class="mr-1"><Monitor /></el-icon>
-              查看授权版演示
-            </el-button>
-            <el-button class="!ml-0" @click="goLicense">购买商业授权</el-button>
+          <div class="text-xs text-gray-500 mt-2 flex flex-wrap gap-4">
+            <span>主机名: {{ overview.hostname || '-' }}</span>
+            <span>Agent 版本: {{ overview.agentVersion || '-' }}</span>
+            <span>Commit: {{ overview.agentCommit || '-' }}</span>
+            <span>Build ID: {{ overview.agentBuildId || '-' }}</span>
+            <span>API: {{ overview.apiVersion || '-' }}</span>
           </div>
         </div>
-      </section>
-
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <gva-card>
-          <gva-chart :type="1" title="访问人数" />
-        </gva-card>
-        <gva-card>
-          <gva-chart :type="2" title="新增客户" />
-        </gva-card>
-        <gva-card>
-          <gva-chart :type="3" title="解决数量" />
-        </gva-card>
+        <div class="flex items-center gap-2">
+          <el-button type="primary" plain @click="goMonitor">查看实时监控</el-button>
+          <el-button :loading="loading" icon="Refresh" @click="loadData">刷新</el-button>
+        </div>
       </div>
+      <div v-if="overview.capabilities && overview.capabilities.length" class="mt-3 flex flex-wrap gap-2">
+        <el-tag v-for="cap in overview.capabilities" :key="cap" size="small" effect="plain">
+          {{ cap }}
+        </el-tag>
+      </div>
+    </el-card>
 
-      <div class="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
-        <div class="grid grid-cols-1 gap-4 content-start xl:col-span-8 xl:h-full">
-          <gva-card title="内容数据">
-            <gva-chart :type="4" />
-          </gva-card>
+    <!-- Summary KPI Cards -->
+    <el-row :gutter="16">
+      <el-col :xs="24" :sm="12" :lg="6">
+        <el-card shadow="never" class="h-full">
+          <div class="text-xs text-gray-500">PLC 运行状态</div>
+          <div class="mt-2 flex items-center justify-between">
+            <span class="text-2xl font-bold">{{ overview.plcSummary?.state || 'UNKNOWN' }}</span>
+            <el-tag :type="plcTagType(overview.plcSummary?.state)">
+              {{ overview.plcSummary?.available ? '已连接' : '无信号' }}
+            </el-tag>
+          </div>
+          <div class="text-xs text-gray-500 mt-2 truncate" :title="overview.plcSummary?.programBuildId">
+            Build: {{ overview.plcSummary?.programBuildId || '-' }} | Overrun: {{ overview.plcSummary?.overrunCount ?? 0 }}
+          </div>
+        </el-card>
+      </el-col>
 
-          <gva-card title="最新插件">
-            <gva-plugin-table />
-          </gva-card>
+      <el-col :xs="24" :sm="12" :lg="6">
+        <el-card shadow="never" class="h-full">
+          <div class="text-xs text-gray-500">EtherCAT 主站</div>
+          <div class="mt-2 flex items-center justify-between">
+            <span class="text-2xl font-bold">{{ overview.ecatSummary?.alState || 'OFFLINE' }}</span>
+            <el-tag :type="overview.ecatSummary?.online ? 'success' : 'info'">
+              从站: {{ overview.ecatSummary?.slaveCount ?? 0 }}
+            </el-tag>
+          </div>
+          <div class="text-xs text-gray-500 mt-2 truncate" :title="overview.ecatSummary?.message">
+            {{ overview.ecatSummary?.message || (overview.ecatSummary?.online ? 'EtherCAT 状态正常' : 'EtherCAT 离线') }}
+          </div>
+        </el-card>
+      </el-col>
 
-          <gva-card title="最新更新">
-            <gva-table />
-          </gva-card>
-        </div>
+      <el-col :xs="24" :sm="12" :lg="6">
+        <el-card shadow="never" class="h-full cursor-pointer" @click="goMonitor">
+          <div class="text-xs text-gray-500">宿主机 CPU 使用率</div>
+          <div class="mt-2 flex items-center justify-between">
+            <span class="text-2xl font-bold">{{ formatPct(snapshot.os?.cpuTotalPct) }}</span>
+            <span class="text-xs text-gray-500">{{ snapshot.os?.cpuPerCore?.length || 0 }} Cores</span>
+          </div>
+          <div class="text-xs text-gray-500 mt-2">
+            Load: {{ (snapshot.os?.load1 ?? 0).toFixed(2) }} / {{ (snapshot.os?.load5 ?? 0).toFixed(2) }}
+          </div>
+        </el-card>
+      </el-col>
 
-        <div class="flex flex-col gap-4 xl:col-span-4 xl:h-full">
-          <gva-card title="快捷功能" show-action custom-class="min-h-[300px]">
-            <gva-quick-link />
-          </gva-card>
-          <gva-card title="公告" show-action custom-class="min-h-[300px]">
-            <gva-notice />
-          </gva-card>
-          <gva-card title="文档" show-action custom-class="min-h-[120px]">
-            <gva-wiki />
-          </gva-card>
-          <div
-            class="relative min-h-[220px] flex-1 overflow-hidden rounded-lg border border-amber-200 bg-white p-5 shadow-sm dark:border-amber-500/40 dark:bg-slate-900"
-          >
-            <div class="relative flex h-full flex-col">
-              <div class="flex items-start justify-between gap-3">
-                <div
-                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--el-color-primary-light-9)] text-[var(--el-color-primary)] dark:bg-[var(--el-color-primary-dark-2)] dark:text-white"
-                >
-                  <el-icon size="20"><Monitor /></el-icon>
-                </div>
-                <span class="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-400/10 dark:text-amber-300">
-                  授权版演示
-                </span>
-              </div>
-              <h3 class="mt-4 text-lg font-semibold text-slate-900 dark:text-white">
-                先体验完整授权版，再决定是否购买
-              </h3>
-              <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                在线查看授权版的完整界面与业务能力，直观了解它能为团队交付带来的提升。
-              </p>
-              <div class="mt-4 grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-3 xl:grid-cols-1 dark:text-slate-300">
-                <span class="flex items-center gap-2"><el-icon class="text-emerald-500"><CircleCheckFilled /></el-icon>完整业务体验</span>
-                <span class="flex items-center gap-2"><el-icon class="text-emerald-500"><CircleCheckFilled /></el-icon>持续升级权益</span>
-                <span class="flex items-center gap-2"><el-icon class="text-emerald-500"><CircleCheckFilled /></el-icon>商业授权支持</span>
-              </div>
-              <div class="mt-5 flex flex-wrap items-center gap-2">
-                <el-button type="primary" class="!ml-0" @click="goLicensedDemo">
-                  查看授权版演示
-                </el-button>
-                <el-button plain class="!ml-0" @click="goLicense">购买商业授权</el-button>
-              </div>
+      <el-col :xs="24" :sm="12" :lg="6">
+        <el-card shadow="never" class="h-full cursor-pointer" @click="goMonitor">
+          <div class="text-xs text-gray-500">内存与运行时长</div>
+          <div class="mt-2 flex items-center justify-between">
+            <span class="text-2xl font-bold">{{ formatPct(snapshot.os?.memUsedPct) }}</span>
+            <span class="text-xs text-gray-500">{{ formatBytes(snapshot.os?.memUsedBytes) }} / {{ formatBytes(snapshot.os?.memTotalBytes) }}</span>
+          </div>
+          <div class="text-xs text-gray-500 mt-2">
+            Uptime: {{ formatUptime(snapshot.os?.uptimeSec) }}
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <!-- Device Contract & Sub-services -->
+    <el-row :gutter="16">
+      <el-col :xs="24" :lg="10">
+        <el-card shadow="never" header="硬件设备契约 (Device Contract)" class="h-full">
+          <template v-if="overview.device?.available">
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item label="Device ID">{{ overview.device.deviceId || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="Target">{{ overview.device.target || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="Runtime ABI">{{ overview.device.runtimeAbi }}</el-descriptions-item>
+              <el-descriptions-item label="Contract Ver">{{ overview.device.contractVersion }}</el-descriptions-item>
+              <el-descriptions-item label="Max Tasks">{{ overview.device.maxTasks }}</el-descriptions-item>
+              <el-descriptions-item label="Trace Sessions">{{ overview.device.maxTraceSessions }}</el-descriptions-item>
+              <el-descriptions-item label="Trace Channels" :span="2">{{ overview.device.maxTraceChannels }}</el-descriptions-item>
+            </el-descriptions>
+            <div v-if="overview.device.plugins?.length" class="mt-4">
+              <div class="text-xs font-semibold text-gray-500 mb-2">已声明驱动插件</div>
+              <el-table :data="overview.device.plugins" size="small" border>
+                <el-table-column prop="name" label="名称" />
+                <el-table-column prop="driver" label="驱动" />
+                <el-table-column label="默认启用" width="90">
+                  <template #default="{ row }">
+                    <el-tag size="small" :type="row.defaultEnabled ? 'success' : 'info'">
+                      {{ row.defaultEnabled ? '是' : '否' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+              </el-table>
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
+          </template>
+          <el-empty v-else :description="overview.device?.message || '无此信号 / 未加载设备契约'" :image-size="64" />
+        </el-card>
+      </el-col>
+
+      <el-col :xs="24" :lg="14">
+        <el-card shadow="never" header="uc_agent 子服务清单" class="h-full">
+          <el-table :data="overview.services || []" size="small" border>
+            <el-table-column prop="name" label="服务" width="130" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.enabled ? 'success' : 'info'">
+                  {{ row.enabled ? '已启用' : '未启用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="endpoint" label="端点 / 配置" min-width="160">
+              <template #default="{ row }">{{ row.endpoint || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="detail" label="说明" min-width="180">
+              <template #default="{ row }">{{ row.detail || '-' }}</template>
+            </el-table-column>
+          </el-table>
+        </el-card>
+      </el-col>
+    </el-row>
   </div>
 </template>
 
 <script setup>
-  import { computed } from 'vue'
-  import {
-    GvaPluginTable,
-    GvaTable,
-    GvaChart,
-    GvaWiki,
-    GvaNotice,
-    GvaQuickLink,
-    GvaCard
-  } from './components'
-  import { COMMERCIAL_LINKS, DEMO_SITES } from '@/config/external-links'
-  import { toDoc } from '@/utils/doc'
-
-  const today = computed(() => {
-    try {
-      const d = new Date()
-      return d.toLocaleDateString('zh-CN', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      })
-    } catch (e) {
-      return new Date().toISOString().slice(0, 10)
-    }
-  })
-
-  const goLicensedDemo = () => {
-    toDoc(DEMO_SITES.licensed.url)
-  }
-
-  const goLicense = () => {
-    toDoc(COMMERCIAL_LINKS.purchase)
-  }
+  import { ref, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
+  import { useRouter } from 'vue-router'
+  import { getControllerOverview, getMonitorSnapshot } from '@/api/controller'
+  import { formatPct, formatBytes, formatUptime, plcTagType } from '@/utils/monitorFormat'
 
   defineOptions({
     name: 'Dashboard'
   })
+
+  const REFRESH_INTERVAL_MS = 10000
+
+  const router = useRouter()
+  const loading = ref(false)
+  const overview = ref({})
+  const snapshot = ref({})
+  let refreshTimer = null
+  let inFlight = false
+  let mounted = false
+
+  const loadData = async () => {
+    if (inFlight) return
+    inFlight = true
+    loading.value = true
+    try {
+      const [ovRes, snapRes] = await Promise.allSettled([
+        getControllerOverview(),
+        getMonitorSnapshot()
+      ])
+      if (ovRes.status === 'fulfilled' && ovRes.value?.code === 0 && ovRes.value.data) {
+        overview.value = ovRes.value.data
+      }
+      if (snapRes.status === 'fulfilled' && snapRes.value?.code === 0 && snapRes.value.data) {
+        snapshot.value = snapRes.value.data
+      }
+    } finally {
+      inFlight = false
+      loading.value = false
+    }
+  }
+
+  const goMonitor = () => {
+    router.push({ name: 'monitor' })
+  }
+
+  const startTimer = () => {
+    if (refreshTimer) return
+    refreshTimer = window.setInterval(loadData, REFRESH_INTERVAL_MS)
+  }
+
+  const stopTimer = () => {
+    if (refreshTimer) {
+      window.clearInterval(refreshTimer)
+      refreshTimer = null
+    }
+  }
+
+  onMounted(() => {
+    mounted = true
+    loadData()
+    startTimer()
+  })
+
+  onActivated(() => {
+    if (!mounted) return
+    loadData()
+    startTimer()
+  })
+
+  onDeactivated(() => {
+    stopTimer()
+  })
+
+  onBeforeUnmount(() => {
+    stopTimer()
+  })
 </script>
-
-<style lang="scss" scoped></style>
-

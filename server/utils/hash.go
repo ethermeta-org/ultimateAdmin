@@ -1,31 +1,26 @@
 package utils
 
 import (
-	"crypto/md5"
-	"encoding/hex"
+	"fmt"
+
 	"golang.org/x/crypto/bcrypt"
 )
 
-// BcryptHash 使用 bcrypt 对密码进行加密
-func BcryptHash(password string) string {
-	bytes, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	return string(bytes)
+const maxBcryptPasswordBytes = 72
+
+// BcryptHash hashes password with bcrypt after enforcing bcrypt's 72-byte input limit.
+func BcryptHash(password string) (string, error) {
+	if len(password) > maxBcryptPasswordBytes {
+		return "", fmt.Errorf("password exceeds %d bytes", maxBcryptPasswordBytes)
+	}
+	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(hashed), nil
 }
 
-// BcryptCheck 对比明文密码和数据库的哈希值
+// BcryptCheck verifies a plaintext password against a stored bcrypt hash.
 func BcryptCheck(password, hash string) bool {
-	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
-	return err == nil
-}
-
-//@author: [piexlmax](https://github.com/piexlmax)
-//@function: MD5V
-//@description: md5加密
-//@param: str []byte
-//@return: string
-
-func MD5V(str []byte, b ...byte) string {
-	h := md5.New()
-	h.Write(str)
-	return hex.EncodeToString(h.Sum(b))
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }

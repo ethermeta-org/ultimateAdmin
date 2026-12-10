@@ -1,32 +1,23 @@
 package initialize
 
 import (
-	"bufio"
-	"github.com/songzhibin97/gkit/cache/local_cache"
-	"os"
-	"strings"
+	"fmt"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/utils"
 )
 
-func OtherInit() {
+func OtherInit() error {
 	dr, err := utils.ParseDuration(global.GVA_CONFIG.JWT.ExpiresTime)
 	if err != nil {
-		panic(err)
+		return fmt.Errorf("parse jwt expires_time: %w", err)
 	}
-	_, err = utils.ParseDuration(global.GVA_CONFIG.JWT.BufferTime)
-	if err != nil {
-		panic(err)
+	if _, err = utils.ParseDuration(global.GVA_CONFIG.JWT.BufferTime); err != nil {
+		return fmt.Errorf("parse jwt buffer_time: %w", err)
 	}
-
-	global.BlackCache = local_cache.NewCache(
-		local_cache.SetDefaultExpire(dr),
-	)
-	file, err := os.Open("go.mod")
-	if err == nil && global.GVA_CONFIG.AutoCode.Module == "" {
-		scanner := bufio.NewScanner(file)
-		scanner.Scan()
-		global.GVA_CONFIG.AutoCode.Module = strings.TrimPrefix(scanner.Text(), "module ")
+	if global.BlackCache != nil {
+		global.BlackCache.Stop()
 	}
+	global.BlackCache = global.NewTTLCache(dr, global.DefaultCacheCleanupInterval)
+	return nil
 }

@@ -1,7 +1,7 @@
 package utils
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/request"
 	"testing"
 )
 

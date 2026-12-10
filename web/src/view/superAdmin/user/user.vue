@@ -242,9 +242,6 @@
             :inactive-value="2"
           />
         </el-form-item>
-        <el-form-item label="头像" label-width="80px">
-          <SelectImage v-model="userInfo.headerImg" />
-        </el-form-item>
       </el-form>
     </el-drawer>
   </div>
@@ -265,7 +262,6 @@
 
   import { nextTick, ref, watch } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
-  import SelectImage from '@/components/selectImage/selectImage.vue'
   import { useAppStore } from "@/pinia";
   import { toSQLLine } from '@/utils/stringFun'
 
@@ -393,25 +389,55 @@
     password: ''
   })
 
-  // 生成随机密码
-  const generateRandomPassword = () => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*'
+  const RANDOM_PASSWORD_LENGTH = 12
+  const PASSWORD_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*'
+
+  const copyToClipboard = async (text) => {
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch {
+        // Fallback to textarea copy on restricted HTTP LAN contexts.
+      }
+    }
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    let copied = false
+    try {
+      copied = document.execCommand('copy')
+    } catch {
+      copied = false
+    } finally {
+      document.body.removeChild(ta)
+    }
+    return copied
+  }
+
+  // 生成随机密码（使用 Web Crypto 拒绝采样 + HTTP 剪贴板降级）
+  const generateRandomPassword = async () => {
+    const n = PASSWORD_CHARS.length
+    const maxValid = 256 - (256 % n)
+    const buf = new Uint8Array(RANDOM_PASSWORD_LENGTH * 2)
     let password = ''
-    for (let i = 0; i < 12; i++) {
-      password += chars.charAt(Math.floor(Math.random() * chars.length))
+    while (password.length < RANDOM_PASSWORD_LENGTH) {
+      window.crypto.getRandomValues(buf)
+      for (let i = 0; i < buf.length && password.length < RANDOM_PASSWORD_LENGTH; i++) {
+        if (buf[i] < maxValid) {
+          password += PASSWORD_CHARS.charAt(buf[i] % n)
+        }
+      }
     }
     resetPwdInfo.value.password = password
-    // 复制到剪贴板
-    navigator.clipboard.writeText(password).then(() => {
-      ElMessage({
-        type: 'success',
-        message: '密码已复制到剪贴板'
-      })
-    }).catch(() => {
-      ElMessage({
-        type: 'error',
-        message: '复制失败，请手动复制'
-      })
+    const ok = await copyToClipboard(password)
+    ElMessage({
+      type: ok ? 'success' : 'warning',
+      message: ok ? '密码已复制到剪贴板' : '已生成随机密码，请手动复制'
     })
   }
 

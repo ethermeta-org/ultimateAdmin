@@ -200,10 +200,6 @@
 
 
   watchEffect(() => {
-    if (route.name === 'gvaLayoutIframe') {
-      active.value = decodeURIComponent(route.query.url)
-      return
-    }
     active.value = route.meta.activeName || route.name
 
     // 找到当前路由所属的一级菜单

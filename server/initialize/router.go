@@ -1,114 +1,158 @@
 package initialize
 
 import (
+	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
+	"path/filepath"
+	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/docs"
-	"github.com/flipped-aurora/gin-vue-admin/server/global"
-	"github.com/flipped-aurora/gin-vue-admin/server/middleware"
-	"github.com/flipped-aurora/gin-vue-admin/server/router"
+	"github.com/ethermeta-org/ultimateAdmin/server/global"
+	"github.com/ethermeta-org/ultimateAdmin/server/middleware"
+	"github.com/ethermeta-org/ultimateAdmin/server/model/common/response"
+	"github.com/ethermeta-org/ultimateAdmin/server/router"
+	"github.com/ethermeta-org/ultimateAdmin/server/webdist"
 	"github.com/gin-gonic/gin"
-	swaggerFiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-type justFilesFilesystem struct {
-	fs http.FileSystem
-}
+const maxRequestBodyBytes int64 = 1 << 20 // 1 MiB cap for control-plane JSON payloads
 
-func (fs justFilesFilesystem) Open(name string) (http.File, error) {
-	f, err := fs.fs.Open(name)
-	if err != nil {
-		return nil, err
+type RouterRegistrar func(privateGroup, publicGroup *gin.RouterGroup)
+
+func Routers(webDir string, extra ...RouterRegistrar) (*gin.Engine, func() error, error) {
+	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		return nil, nil, fmt.Errorf("disable trusted proxies: %w", err)
 	}
-
-	stat, err := f.Stat()
-	if err == nil && stat.IsDir() {
-		return nil, os.ErrPermission
-	}
-
-	return f, nil
-}
-
-// 初始化总路由
-
-func Routers() *gin.Engine {
-	Router := gin.New()
-	// 使用自定义的 Recovery 中间件，记录 panic 并入库
-	Router.Use(middleware.GinRecovery(true))
+	r.Use(middleware.GinRecovery(true))
+	r.Use(requestBodyLimitMiddleware(maxRequestBodyBytes))
 	if gin.Mode() == gin.DebugMode {
-		Router.Use(gin.Logger())
+		r.Use(gin.Logger())
 	}
 
-	systemRouter := router.RouterGroupApp.System
-	exampleRouter := router.RouterGroupApp.Example
-	// 如果想要不使用nginx代理前端网页，可以修改 web/.env.production 下的
-	// VUE_APP_BASE_API = /
-	// VUE_APP_BASE_PATH = http://localhost
-	// 然后执行打包命令 npm run build。在打开下面3行注释
-	// Router.StaticFile("/favicon.ico", "./dist/favicon.ico")
-	// Router.Static("/assets", "./dist/assets")   // dist里面的静态资源
-	// Router.StaticFile("/", "./dist/index.html") // 前端网页入口页面
-
-	Router.StaticFS(global.GVA_CONFIG.Local.StorePath, justFilesFilesystem{http.Dir(global.GVA_CONFIG.Local.StorePath)})
-	// Router.Use(middleware.LoadTls())  // 如果需要使用https 请打开此中间件 然后前往 core/server.go 将启动模式 更变为 Router.RunTLS("端口","你的cre/pem文件","你的key文件")
-	// 跨域，如需跨域可以打开下面的注释
-	// Router.Use(middleware.Cors()) // 直接放行全部跨域请求
-	// Router.Use(middleware.CorsByRules()) // 按照配置的规则放行跨域请求
-	// global.GVA_LOG.Info("use middleware cors")
-	docs.SwaggerInfo.BasePath = global.GVA_CONFIG.System.RouterPrefix
-	Router.GET(global.GVA_CONFIG.System.RouterPrefix+"/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	global.GVA_LOG.Info("register swagger handler")
-	// 方便统一添加路由组前缀 多服务器上线使用
-
-	PublicGroup := Router.Group(global.GVA_CONFIG.System.RouterPrefix)
-	PrivateGroup := Router.Group(global.GVA_CONFIG.System.RouterPrefix)
-
+	prefix := global.GVA_CONFIG.System.RouterPrefix
+	PublicGroup := r.Group(prefix)
+	PrivateGroup := r.Group(prefix)
 	PrivateGroup.Use(middleware.JWTAuth()).Use(middleware.CasbinHandler())
 
-	{
-		// 健康监测
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, "ok")
+	})
+	if prefix != "" {
 		PublicGroup.GET("/health", func(c *gin.Context) {
 			c.JSON(http.StatusOK, "ok")
 		})
 	}
-	{
-		systemRouter.InitBaseRouter(PublicGroup) // 注册基础功能路由 不做鉴权
-		systemRouter.InitInitRouter(PublicGroup) // 自动初始化相关
+
+	systemRouter := router.RouterGroupApp.System
+	systemRouter.InitBaseRouter(PublicGroup)
+
+	systemRouter.InitApiRouter(PrivateGroup, PublicGroup)
+	systemRouter.InitJwtRouter(PrivateGroup)
+	systemRouter.InitUserRouter(PrivateGroup)
+	systemRouter.InitMenuRouter(PrivateGroup)
+	systemRouter.InitCasbinRouter(PrivateGroup)
+	systemRouter.InitAuthorityRouter(PrivateGroup)
+	systemRouter.InitSysOperationRecordRouter(PrivateGroup)
+	systemRouter.InitAuthorityBtnRouterRouter(PrivateGroup)
+	systemRouter.InitLoginLogRouter(PrivateGroup)
+
+	for _, reg := range extra {
+		if reg != nil {
+			reg(PrivateGroup, PublicGroup)
+		}
 	}
 
-	{
-		systemRouter.InitApiRouter(PrivateGroup, PublicGroup)               // 注册功能api路由
-		systemRouter.InitJwtRouter(PrivateGroup)                            // jwt相关路由
-		systemRouter.InitUserRouter(PrivateGroup)                           // 注册用户路由
-		systemRouter.InitMenuRouter(PrivateGroup)                           // 注册menu路由
-		systemRouter.InitSystemRouter(PrivateGroup)                         // system相关路由
-		systemRouter.InitSysVersionRouter(PrivateGroup)                     // 发版相关路由
-		systemRouter.InitCasbinRouter(PrivateGroup)                         // 权限相关路由
-		systemRouter.InitAuthorityRouter(PrivateGroup)                      // 注册角色路由
-		systemRouter.InitSysDictionaryRouter(PrivateGroup)                  // 字典管理
-		systemRouter.InitSysOperationRecordRouter(PrivateGroup)             // 操作记录
-		systemRouter.InitSysDictionaryDetailRouter(PrivateGroup)            // 字典详情管理
-		systemRouter.InitAuthorityBtnRouterRouter(PrivateGroup)             // 按钮权限管理
-		systemRouter.InitSysExportTemplateRouter(PrivateGroup, PublicGroup) // 导出模板
-		systemRouter.InitSysParamsRouter(PrivateGroup, PublicGroup)         // 参数管理
-		systemRouter.InitSysErrorRouter(PrivateGroup, PublicGroup)          // 错误日志
-		systemRouter.InitLoginLogRouter(PrivateGroup)                       // 登录日志
-		systemRouter.InitApiTokenRouter(PrivateGroup)                       // apiToken签发
-		exampleRouter.InitCustomerRouter(PrivateGroup)                      // 客户路由
-		exampleRouter.InitFileUploadAndDownloadRouter(PrivateGroup)         // 文件上传下载功能路由
-		exampleRouter.InitAttachmentCategoryRouterRouter(PrivateGroup)      // 文件上传下载分类
+	global.GVA_ROUTERS = r.Routes()
+	cleanup, err := registerSPAHandler(r, prefix, webDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r, cleanup, nil
+}
+
+func requestBodyLimitMiddleware(limitBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Body != nil && !c.IsWebsocket() {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limitBytes)
+		}
+		c.Next()
+	}
+}
+
+func registerSPAHandler(r *gin.Engine, apiPrefix, webDir string) (func() error, error) {
+	var distFS fs.FS
+	var root *os.Root
+	if webDir != "" {
+		opened, err := os.OpenRoot(filepath.Clean(webDir))
+		if err != nil {
+			return nil, fmt.Errorf("open web dir %s: %w", webDir, err)
+		}
+		root = opened
+		distFS = root.FS()
+	} else {
+		sub, err := fs.Sub(webdist.FS, "dist")
+		if err != nil {
+			return nil, fmt.Errorf("open embedded webdist: %w", err)
+		}
+		distFS = sub
+	}
+	fileSrv := http.FileServer(http.FS(distFS))
+	cleanPrefix := ""
+	if apiPrefix != "" {
+		cleanPrefix = path.Clean("/" + strings.TrimPrefix(apiPrefix, "/"))
 	}
 
-	//插件路由安装
-	InstallPlugin(PrivateGroup, PublicGroup, Router)
+	r.NoRoute(func(c *gin.Context) {
+		cleanAbs := path.Clean("/" + c.Request.URL.Path)
+		if cleanPrefix != "" && (cleanAbs == cleanPrefix || strings.HasPrefix(cleanAbs, cleanPrefix+"/")) {
+			c.JSON(http.StatusNotFound, gin.H{"code": response.ERROR, "msg": "not found"})
+			return
+		}
+		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			c.Status(http.StatusMethodNotAllowed)
+			return
+		}
+		clean := strings.TrimPrefix(cleanAbs, "/")
+		if clean == "" {
+			serveEmbedFile(c, distFS, "index.html")
+			return
+		}
+		// Reject dotfiles like .git or .env
+		for _, seg := range strings.Split(clean, "/") {
+			if strings.HasPrefix(seg, ".") {
+				c.Status(http.StatusNotFound)
+				return
+			}
+		}
+		if info, err := fs.Stat(distFS, clean); err == nil && !info.IsDir() {
+			reqCopy := c.Request.Clone(c.Request.Context())
+			urlCopy := *c.Request.URL
+			urlCopy.Path = cleanAbs
+			reqCopy.URL = &urlCopy
+			fileSrv.ServeHTTP(c.Writer, reqCopy)
+			return
+		}
+		if strings.HasPrefix(clean, "assets/") {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		serveEmbedFile(c, distFS, "index.html")
+	})
 
-	// 注册业务路由
-	initBizRouter(PrivateGroup, PublicGroup)
+	if root != nil {
+		return root.Close, nil
+	}
+	return nil, nil
+}
 
-	global.GVA_ROUTERS = Router.Routes()
-
-	global.GVA_LOG.Info("router register success")
-	return Router
+func serveEmbedFile(c *gin.Context, fsys fs.FS, name string) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Data(http.StatusOK, "text/html; charset=utf-8", data)
 }

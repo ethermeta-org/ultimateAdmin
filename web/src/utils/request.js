@@ -1,6 +1,10 @@
 import axios from 'axios'
 import { useUserStore } from '@/pinia/modules/user'
-import { ElLoading, ElMessage } from 'element-plus'
+import {
+  hideGlobalLoading,
+  showGlobalLoading,
+  toastError
+} from '@/utils/ixFeedback'
 import { emitter } from '@/utils/bus'
 import router from '@/router/index'
 
@@ -23,7 +27,6 @@ let activeAxios = 0
 let persistentLoadingCount = 0
 let timer = null
 let forceCloseTimer = null
-let loadingInstance = null
 let isLoadingVisible = false
 
 const clearLoadingTimers = () => {
@@ -39,11 +42,10 @@ const clearLoadingTimers = () => {
 }
 
 const closeLoadingInstance = () => {
-  if (isLoadingVisible && loadingInstance) {
-    loadingInstance.close()
+  if (isLoadingVisible) {
+    isLoadingVisible = false
+    hideGlobalLoading()
   }
-  loadingInstance = null
-  isLoadingVisible = false
 }
 
 const scheduleForceClose = () => {
@@ -52,7 +54,7 @@ const scheduleForceClose = () => {
   }
 
   forceCloseTimer = setTimeout(() => {
-    if (isLoadingVisible && loadingInstance) {
+    if (isLoadingVisible) {
       console.warn(
         `Loading force closed after ${DEFAULT_LOADING_FORCE_CLOSE_DELAY}ms`
       )
@@ -63,19 +65,9 @@ const scheduleForceClose = () => {
   }, DEFAULT_LOADING_FORCE_CLOSE_DELAY)
 }
 
-const showLoading = (
-  option = {
-    target: null
-  }
-) => {
-  const loadDom = document.getElementById('gva-base-load-dom')
-  const loadingOption = {
-    target: null,
-    ...option
-  }
+const showLoading = (option = {}) => {
+  const loadingOption = { ...option }
   const persistLoading = Boolean(loadingOption.persistLoading)
-
-  delete loadingOption.persistLoading
 
   activeAxios++
   if (persistLoading) {
@@ -86,10 +78,7 @@ const showLoading = (
 
   timer = setTimeout(() => {
     if (activeAxios > 0 && !isLoadingVisible) {
-      if (!loadingOption.target) {
-        loadingOption.target = loadDom
-      }
-      loadingInstance = ElLoading.service(loadingOption)
+      showGlobalLoading(loadingOption.text || '请求处理中，请稍候...')
       isLoadingVisible = true
     }
 
@@ -189,11 +178,7 @@ service.interceptors.response.use(
       return response.data
     }
 
-    ElMessage({
-      showClose: true,
-      message: response.data.msg || safeDecodeURI(response.headers.msg),
-      type: 'error'
-    })
+    toastError(response.data.msg || safeDecodeURI(response.headers.msg) || '请求失败')
 
     return response.data.msg ? response.data : response
   },
@@ -238,7 +223,7 @@ service.interceptors.response.use(
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', resetLoading)
-  window.addEventListener('unload', resetLoading)
+  window.addEventListener('pagehide', resetLoading)
 }
 
 export { resetLoading }

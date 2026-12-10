@@ -1,4 +1,0 @@
-/*! 
- ultimateController Admin 
- */
-import{Et as e,Ft as t,Q as n,St as r,bt as i,et as a,gt as o,it as s,nt as c,rt as l,vt as u}from"./uc-index.cLS9Wck1.js";import{t as d}from"./uc-menuItem.D_U7xJ_N.js";import{t as f}from"./uc-asyncSubmenu.Dh1u4hLv.js";var p=t({default:()=>m}),m=Object.assign({name:`AsideComponent`},{__name:`index`,props:{routerInfo:{type:Object,default:()=>null},mode:{type:String,default:`vertical`}},setup(t){let p=t,m=a(()=>{var e;return p.routerInfo.children&&(e=p.routerInfo.children)!=null&&e.filter(e=>!e.hidden).length?f:d});return(a,d)=>{let f=i(`AsideComponent`);return t.routerInfo.hidden?l(``,!0):(o(),c(r(m.value),{key:0,"router-info":t.routerInfo},{default:e(()=>[t.routerInfo.children&&t.routerInfo.children.length?(o(!0),s(n,{key:0},u(t.routerInfo.children,e=>(o(),c(f,{key:e.name,"router-info":e},null,8,[`router-info`]))),128)):l(``,!0)]),_:1},8,[`router-info`]))}}});export{p as n,m as t};

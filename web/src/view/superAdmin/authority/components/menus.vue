@@ -1,87 +1,119 @@
 <template>
-  <div>
-    <div class="sticky top-0.5 z-10 pb-2">
-      <div class="flex gap-2 items-center mb-2">
-        <el-input v-model="filterText" class="flex-1" placeholder="筛选" />
-        <el-button type="primary" @click="relation">确 定</el-button>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="whitespace-nowrap">默认首页：</span>
-        <el-select
-          :model-value="row.defaultRouter"
-          filterable
-          placeholder="请选择默认首页"
-          class="flex-1"
-          @change="handleDefaultRouterChange"
-        >
-          <el-option
-            v-for="item in menuOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-      </div>
+  <div class="flex flex-col gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <IxInput
+        v-model="filterText"
+        class="flex-1 min-w-[180px]"
+        placeholder="筛选菜单名称"
+      />
+      <IxButton variant="primary" @click="relation">保存菜单</IxButton>
     </div>
-    <div class="tree-content clear-both">
-      <el-scrollbar>
-        <el-tree
-          ref="menuTree"
-          :data="menuTreeData"
-          :default-checked-keys="menuTreeIds"
-          :props="menuDefaultProps"
-          default-expand-all
-          highlight-current
-          node-key="ID"
-          show-checkbox
-          :filter-node-method="filterNode"
-          @check="nodeChange"
-        >
-          <template #default="{ node, data }">
-            <div class="flex items-center gap-2">
-              <span>{{ node.label }}</span>
-                <SvgIcon v-if="row.defaultRouter === data.name" icon="ant-design:home-filled" class="inline text-lg text-active" />
-              <span v-if="data.menuBtn.length">
-                <el-button type="primary" link @click.stop="() => OpenBtn(data)">
-                  分配按钮
-                </el-button>
-              </span>
-            </div>
-          </template>
-        </el-tree>
-      </el-scrollbar>
-    </div>
-    <el-dialog v-model="btnVisible" title="分配按钮" destroy-on-close>
-      <el-table
-        ref="btnTableRef"
-        :data="btnData"
-        row-key="ID"
-        @selection-change="handleSelectionChange"
+
+    <div class="flex items-center gap-2">
+      <span class="text-xs font-semibold text-[var(--si-sys-color-text-secondary)] whitespace-nowrap">
+        默认首页：
+      </span>
+      <select
+        class="uc-select flex-1 min-w-0"
+        aria-label="选择默认首页"
+        :value="row.defaultRouter || ''"
+        @change="handleDefaultRouterChange($event)"
       >
-        <el-table-column type="selection" width="55" />
-        <el-table-column label="按钮名称" prop="name" />
-        <el-table-column label="按钮备注" prop="desc" />
-      </el-table>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="closeDialog">取 消</el-button>
-          <el-button type="primary" @click="enterDialog">确 定</el-button>
+        <option value="" disabled>请选择默认首页</option>
+        <option
+          v-for="item in menuOptions"
+          :key="item.value"
+          :value="item.value"
+        >
+          {{ item.label }}
+        </option>
+      </select>
+    </div>
+
+    <IxCheckTree
+      :nodes="menuTreeData"
+      :model-value="checkedMenuIds"
+      id-key="ID"
+      label-key="title"
+      :filter-text="filterText"
+      :check-strictly="false"
+      empty-text="暂无可分配菜单"
+      @update:modelValue="onCheckedMenuIdsChange"
+    >
+      <template #node-extra="{ node }">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <IxPill v-if="row.defaultRouter === node.name" variant="accent" icon="home">
+            首页
+          </IxPill>
+          <IxButton
+            v-if="node.menuBtn && node.menuBtn.length"
+            variant="subtle-tertiary"
+            @click.stop="openBtnModal(node)"
+          >
+            分配按钮
+          </IxButton>
         </div>
       </template>
-    </el-dialog>
+    </IxCheckTree>
+
+    <Teleport to="body">
+      <div
+        v-if="btnVisible"
+        class="uc-modal-backdrop"
+        style="z-index: 1055"
+        @click.self="btnVisible = false"
+      >
+        <div class="uc-modal-panel max-w-lg" role="dialog" aria-modal="true" aria-label="分配按钮">
+          <div class="uc-modal-header">
+            <h3 class="m-0 text-base font-semibold">分配按钮权限</h3>
+            <IxIconButton icon="close" variant="subtle-tertiary" size="24" aria-label="关闭" @click="btnVisible = false" />
+          </div>
+          <div class="uc-modal-body">
+            <IxDataTable
+              :columns="btnColumns"
+              :rows="btnData"
+              row-key="ID"
+              selectable
+              v-model:selected-keys="selectedBtnIds"
+              empty-text="该菜单暂无按钮"
+            />
+          </div>
+          <div class="uc-modal-footer">
+            <IxButton variant="secondary" @click="btnVisible = false">取消</IxButton>
+            <IxButton variant="primary" @click="enterDialog">确定</IxButton>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
+  import { computed, onBeforeUnmount, ref, watch } from 'vue'
   import {
+    IxButton,
+    IxIconButton,
+    IxInput,
+    IxPill
+  } from '@siemens/ix-vue'
+  import {
+    addMenuAuthority,
     getBaseMenuTree,
-    getMenuAuthority,
-    addMenuAuthority
+    getMenuAuthority
   } from '@/api/menu'
   import { updateAuthority } from '@/api/authority'
   import { getAuthorityBtnApi, setAuthorityBtnApi } from '@/api/authorityBtn'
-  import { nextTick, ref, watch } from 'vue'
-  import { ElMessage } from 'element-plus'
+  import IxCheckTree from '@/components/ix/IxCheckTree.vue'
+  import IxDataTable from '@/components/ix/IxDataTable.vue'
+  import {
+    pushEscapeHandler,
+    toastSuccess,
+    toastWarning
+  } from '@/utils/ixFeedback'
+  import {
+    collectCheckedAndIndeterminateNodes,
+    collectCheckedLeafNodes
+  } from '@/utils/treeSelection'
 
   defineOptions({
     name: 'Menus'
@@ -89,38 +121,34 @@
 
   const props = defineProps({
     row: {
-      default: function () {
-        return {}
-      },
+      default: () => ({}),
       type: Object
     }
   })
 
   const emit = defineEmits(['changeRow'])
+
+  const btnColumns = [
+    { key: 'name', label: '按钮名称', width: '160px' },
+    { key: 'desc', label: '按钮备注' }
+  ]
+
   const filterText = ref('')
   const menuTreeData = ref([])
-  const menuTreeIds = ref([])
+  const checkedMenuIds = ref([])
   const needConfirm = ref(false)
-  const menuTree = ref(null)
-  const menuDefaultProps = ref({
-    children: 'children',
-    label: function (data) {
-      return data.meta.title
-    },
-    disabled: function (data) {
-      if (props.row.defaultRouter !== data.name) return false
-      // 只在该节点已勾选时禁用，避免出现“默认首页未勾选却无法勾选”的死锁状态
-      const checkedKeys = menuTree.value?.getCheckedKeys?.() || menuTreeIds.value
-      return checkedKeys.includes(Number(data.ID))
-    }
-  })
 
-  const menuOptions = ref([])
+  const normalizeMenuTree = (items) =>
+    (items || []).map((item) => ({
+      ...item,
+      ID: Number(item.ID),
+      title: item?.meta?.title || item.name || String(item.ID),
+      children: normalizeMenuTree(item.children)
+    }))
 
-  const isExternalRoute = (name) => {
-    if (!name) return false
-    return name.startsWith('http://') || name.startsWith('https://')
-  }
+  const isExternalRoute = (name) =>
+    typeof name === 'string' &&
+    (name.startsWith('http://') || name.startsWith('https://'))
 
   const findMenuByName = (menus, name) => {
     for (const item of menus || []) {
@@ -133,19 +161,24 @@
     return null
   }
 
-  const buildOptionsFromCheckedLeafMenus = () => {
-    const checkedLeafMenus = menuTree.value
-      ? menuTree.value.getCheckedNodes(false, true)
-      : []
-    const options = checkedLeafMenus
+  const checkedSet = computed(() => new Set(checkedMenuIds.value))
+
+  const checkedLeafMenus = computed(() =>
+    collectCheckedLeafNodes(menuTreeData.value, checkedSet.value, { idKey: 'ID' })
+  )
+
+  const menuOptions = computed(() => {
+    const options = checkedLeafMenus.value
       .filter((item) => item?.name && !isExternalRoute(item.name))
       .map((item) => ({
         label: item?.meta?.title || item.name,
         value: item.name
       }))
 
-    // 确保当前默认首页能正常显示（即使历史数据不一致）
-    if (props.row.defaultRouter && !options.some(o => o.value === props.row.defaultRouter)) {
+    if (
+      props.row.defaultRouter &&
+      !options.some((o) => o.value === props.row.defaultRouter)
+    ) {
       const found = findMenuByName(menuTreeData.value, props.row.defaultRouter)
       if (found && !isExternalRoute(found.name)) {
         options.push({
@@ -154,156 +187,137 @@
         })
       }
     }
-
     return options
-  }
-
-  const refreshDefaultRouterOptions = () => {
-    menuOptions.value = buildOptionsFromCheckedLeafMenus()
-  }
-
-  const isDefaultRouterAllowed = (routeName) => {
-    if (!routeName) return false
-    const checkedLeafMenus = menuTree.value
-      ? menuTree.value.getCheckedNodes(false, true)
-      : []
-    return checkedLeafMenus.some((item) => item?.name === routeName)
-  }
+  })
 
   const init = async () => {
-    // 获取所有菜单树
-    const res = await getBaseMenuTree()
-    menuTreeData.value = res.data.menus
-    const res1 = await getMenuAuthority({ authorityId: props.row.authorityId })
-    const menus = res1.data.menus
-    const arr = []
-    menus.forEach((item) => {
-      // 防止直接选中父级造成全选
-      if (!menus.some((same) => same.parentId === item.menuId)) {
-        arr.push(Number(item.menuId))
+    const [baseRes, authRes] = await Promise.all([
+      getBaseMenuTree(),
+      getMenuAuthority({ authorityId: props.row.authorityId })
+    ])
+    menuTreeData.value = normalizeMenuTree(baseRes.data?.menus)
+    const assigned = authRes.data?.menus || []
+    const leafIds = []
+    assigned.forEach((item) => {
+      if (!assigned.some((same) => same.parentId === item.menuId)) {
+        leafIds.push(Number(item.menuId))
       }
     })
-    menuTreeIds.value = arr
-
-    // 确保异步数据加载后，树的勾选状态与选项同步
-    await nextTick()
-    if (menuTree.value?.setCheckedKeys) {
-      menuTree.value.setCheckedKeys(menuTreeIds.value)
-      await nextTick()
-    }
-    refreshDefaultRouterOptions()
+    checkedMenuIds.value = leafIds
   }
 
   init()
 
-  const setDefault = async (data) => {
-    const res = await updateAuthority({
-      authorityId: props.row.authorityId,
-      AuthorityName: props.row.authorityName,
-      parentId: props.row.parentId,
-      defaultRouter: data.name
-    })
-    if (res.code === 0) {
-      relation()
-      emit('changeRow', 'defaultRouter', res.data.authority.defaultRouter)
+  const onCheckedMenuIdsChange = (nextIds) => {
+    const defaultName = props.row.defaultRouter
+    if (defaultName) {
+      const defaultNode = findMenuByName(menuTreeData.value, defaultName)
+      if (defaultNode && !nextIds.includes(Number(defaultNode.ID))) {
+        toastWarning('当前角色默认首页不可取消勾选')
+        return
+      }
+    }
+    checkedMenuIds.value = nextIds
+    needConfirm.value = true
+  }
+
+  const relation = async () => {
+    const checkArr = collectCheckedAndIndeterminateNodes(
+      menuTreeData.value,
+      checkedSet.value,
+      { idKey: 'ID', checkStrictly: false }
+    )
+    try {
+      const res = await addMenuAuthority({
+        menus: checkArr,
+        authorityId: props.row.authorityId
+      })
+      if (res.code === 0) {
+        toastSuccess('菜单设置成功!')
+        needConfirm.value = false
+        return true
+      }
+      return false
+    } catch {
+      return false
     }
   }
 
-  const handleDefaultRouterChange = (val) => {
-    // 兜底校验：未勾选菜单不允许被设置为默认首页
-    if (!isDefaultRouterAllowed(val)) {
-      ElMessage.warning('未勾选的菜单不可设置为默认首页，请先勾选后再选择')
+  const handleDefaultRouterChange = async (event) => {
+    const target = event?.target
+    const val = target?.value || ''
+    const rollback = () => {
+      if (target) {
+        target.value = props.row.defaultRouter || ''
+      }
+    }
+    if (!checkedLeafMenus.value.some((item) => item?.name === val)) {
+      toastWarning('未勾选的菜单不可设置为默认首页，请先勾选后再选择')
+      rollback()
       return
     }
-    setDefault({ name: val })
-  }
-
-  const nodeChange = () => {
-    needConfirm.value = true
-    refreshDefaultRouterOptions()
-  }
-  // 暴露给外层使用的切换拦截统一方法
-  const enterAndNext = () => {
-    relation()
-  }
-  // 关联树 确认方法
-  const relation = async () => {
-    const checkArr = menuTree.value.getCheckedNodes(false, true)
-    const res = await addMenuAuthority({
-      menus: checkArr,
-      authorityId: props.row.authorityId
-    })
-    if (res.code === 0) {
-      ElMessage({
-        type: 'success',
-        message: '菜单设置成功!'
+    try {
+      const res = await updateAuthority({
+        authorityId: props.row.authorityId,
+        AuthorityName: props.row.authorityName,
+        parentId: props.row.parentId,
+        defaultRouter: val
       })
-
-      refreshDefaultRouterOptions()
+      if (res.code === 0) {
+        await relation()
+        emit('changeRow', 'defaultRouter', res.data.authority.defaultRouter)
+      } else {
+        rollback()
+      }
+    } catch {
+      rollback()
     }
   }
+
+  const enterAndNext = () => relation()
 
   defineExpose({ enterAndNext, needConfirm })
 
+  // 按钮权限
   const btnVisible = ref(false)
-
   const btnData = ref([])
-  const multipleSelection = ref([])
-  const btnTableRef = ref()
+  const selectedBtnIds = ref([])
   let menuID = ''
-  const OpenBtn = async (data) => {
+  let disposeBtnEscape = null
+
+  watch(btnVisible, (open) => {
+    disposeBtnEscape?.()
+    disposeBtnEscape = open ? pushEscapeHandler(() => (btnVisible.value = false)) : null
+  })
+
+  onBeforeUnmount(() => {
+    disposeBtnEscape?.()
+    disposeBtnEscape = null
+  })
+
+  const openBtnModal = async (data) => {
     menuID = data.ID
+    btnData.value = data.menuBtn || []
+    selectedBtnIds.value = []
+    btnVisible.value = true
     const res = await getAuthorityBtnApi({
-      menuID: menuID,
+      menuID,
       authorityId: props.row.authorityId
     })
-    if (res.code === 0) {
-      openDialog(data)
-      await nextTick()
-      if (res.data.selected) {
-        res.data.selected.forEach((id) => {
-          btnData.value.some((item) => {
-            if (item.ID === id) {
-              btnTableRef.value.toggleRowSelection(item, true)
-            }
-          })
-        })
-      }
+    if (res.code === 0 && Array.isArray(res.data?.selected)) {
+      selectedBtnIds.value = [...res.data.selected]
     }
   }
 
-  const handleSelectionChange = (val) => {
-    multipleSelection.value = val
-  }
-
-  const openDialog = (data) => {
-    btnVisible.value = true
-    btnData.value = data.menuBtn
-  }
-
-  const closeDialog = () => {
-    btnVisible.value = false
-  }
   const enterDialog = async () => {
-    const selected = multipleSelection.value.map((item) => item.ID)
     const res = await setAuthorityBtnApi({
       menuID,
-      selected,
+      selected: selectedBtnIds.value,
       authorityId: props.row.authorityId
     })
     if (res.code === 0) {
-      ElMessage({ type: 'success', message: '设置成功' })
+      toastSuccess('设置成功')
       btnVisible.value = false
     }
   }
-
-  const filterNode = (value, data) => {
-    if (!value) return true
-    // console.log(data.mate.title)
-    return data.meta.title.indexOf(value) !== -1
-  }
-
-  watch(filterText, (val) => {
-    menuTree.value.filter(val)
-  })
 </script>

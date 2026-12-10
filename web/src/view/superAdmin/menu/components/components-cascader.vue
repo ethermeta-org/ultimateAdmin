@@ -1,29 +1,39 @@
 <template>
-  <div class="flex justify-between items-center gap-2 w-full">
-    <el-cascader
+  <div class="flex items-center gap-2 w-full">
+    <select
       v-if="pathIsSelect"
-      placeholder="请选择文件路径"
-      :options="pathOptions"
-      v-model="activeComponent"
-      filterable
-      class="!w-full"
-      clearable
-      @change="emitChange"
-    />
-    <el-input
+      class="uc-select flex-1 min-w-0"
+      aria-label="选择页面组件路径"
+      :value="selectedPath"
+      @change="onSelectChange($event.target.value)"
+    >
+      <option value="">请选择文件路径</option>
+      <option
+        v-for="item in flatOptions"
+        :key="item.value"
+        :value="item.value"
+      >
+        {{ item.label }}
+      </option>
+    </select>
+
+    <IxInput
       v-else
       v-model="tempPath"
-      placeholder="页面:view/xxx/xx.vue 插件:plugin/xx/xx.vue"
-      @change="emitChange"
+      class="flex-1 min-w-0"
+      placeholder="页面: view/xxx/xx.vue"
+      @valueChange="emitChange"
     />
-    <el-button @click="togglePathIsSelect"
-      >{{ pathIsSelect ? '手动输入' : '快捷选择' }}
-    </el-button>
+
+    <IxButton variant="secondary" @click="togglePathIsSelect">
+      {{ pathIsSelect ? '手动输入' : '快捷选择' }}
+    </IxButton>
   </div>
 </template>
 
 <script setup>
-  import { onMounted, ref, watch } from 'vue'
+  import { computed, onMounted, ref, watch } from 'vue'
+  import { IxButton, IxInput } from '@siemens/ix-vue'
   import pathInfo from '@/pathInfo.json'
 
   const props = defineProps({
@@ -35,97 +45,71 @@
 
   const emits = defineEmits(['change'])
 
-  const pathOptions = ref([])
   const tempPath = ref('')
-  const activeComponent = ref([])
+  const selectedPath = ref('')
   const pathIsSelect = ref(true)
 
-  const togglePathIsSelect = () => {
-    if (pathIsSelect.value) {
-      tempPath.value = activeComponent.value?.join('/') || ''
-    } else {
-      activeComponent.value = tempPath.value?.split('/') || []
-    }
-
-    pathIsSelect.value = !pathIsSelect.value
-    emitChange()
-  }
-
-  function convertToCascaderOptions(data) {
-    const result = []
-
-    for (const path in data) {
-      const label = data[path]
-      const parts = path.split('/').filter(Boolean)
-
-      // 如果第一个部分是 'src'，则从第二个部分开始处理
-      const startIndex = parts[0] === 'src' ? 1 : 0
-
-      let currentLevel = result
-
-      for (let i = startIndex; i < parts.length; i++) {
-        const part = parts[i]
-        let node = currentLevel.find((item) => item.value === part)
-
-        if (!node) {
-          node = {
-            value: part,
-            label: part,
-            children: []
-          }
-          currentLevel.push(node)
+  const flatOptions = computed(() =>
+    Object.entries(pathInfo)
+      .filter(([fullPath]) => !fullPath.includes('/view/layout/'))
+      .map(([fullPath, name]) => {
+        const clean = fullPath.replace(/^\/src\//, '')
+        return {
+          value: clean,
+          label: `${name} (${clean})`
         }
+      })
+      .sort((a, b) => a.value.localeCompare(b.value))
+  )
 
-        if (i === parts.length - 1) {
-          // 如果是路径的最后一部分，设置标签并移除 children
-          node.label = label
-          delete node.children
-        }
-
-        currentLevel = node.children || []
-      }
+  const initCascader = (value) => {
+    if (!value) {
+      selectedPath.value = ''
+      tempPath.value = ''
+      pathIsSelect.value = true
+      return
     }
-
-    return result
+    if (pathInfo[`/src/${value}`]) {
+      selectedPath.value = value
+      tempPath.value = ''
+      pathIsSelect.value = true
+      return
+    }
+    selectedPath.value = ''
+    tempPath.value = value
+    pathIsSelect.value = false
   }
 
   watch(
     () => props.component,
     (value) => {
+      if (!pathIsSelect.value && value === tempPath.value) return
       initCascader(value)
     }
   )
 
   onMounted(() => {
-    pathOptions.value = convertToCascaderOptions(pathInfo)
     initCascader(props.component)
   })
 
-  const initCascader = (value) => {
-    // 新增的时候
-    if (value === '') {
-      pathIsSelect.value = true
-      return
-    }
+  const onSelectChange = (val) => {
+    selectedPath.value = val
+    emitChange()
+  }
 
-    // 编辑的时候，根据路径判断是选择框还是输入框
-    if (pathInfo[`/src/${value}`]) {
-      activeComponent.value = value.split('/').filter(Boolean)
-      tempPath.value = ''
-      pathIsSelect.value = true
-      return
+  const togglePathIsSelect = () => {
+    if (pathIsSelect.value) {
+      tempPath.value = selectedPath.value || ''
+    } else if (pathInfo[`/src/${tempPath.value}`]) {
+      selectedPath.value = tempPath.value
+    } else {
+      selectedPath.value = ''
     }
-    tempPath.value = value
-    activeComponent.value = []
-    pathIsSelect.value = false
+    pathIsSelect.value = !pathIsSelect.value
+    emitChange()
   }
 
   const emitChange = () => {
-    emits(
-      'change',
-      pathIsSelect.value ? activeComponent.value?.join('/') : tempPath.value
-    )
+    emits('change', pathIsSelect.value ? selectedPath.value : tempPath.value)
   }
 </script>
-
-<style scoped lang="scss"></style>

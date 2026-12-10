@@ -21,10 +21,13 @@ English | [简体中文](./README.md)
 
 ## Build & Test
 
+- **Frontend Stack**: Vue 3 + Vite + Siemens Industrial Experience (`@siemens/ix` v6) + `@siemens/ix-icons` + tree-shaken ECharts 6 (`@siemens/ix-echarts`, dark-first `community` theme with light/system switching, 100% offline).
+- **Build & Test**:
+
 ```bash
 cd admin/web
 npm ci && npm run build
-node --test tests/monitorBuffer.test.mjs
+node --test tests/*.test.mjs
 
 cd ../server
 go test -race -count=1 ./...

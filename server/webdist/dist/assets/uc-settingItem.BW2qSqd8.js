@@ -1,4 +1,0 @@
-/*! 
- ultimateController Admin 
- */
-import{Ft as e,Nt as t,Pt as n,et as r,gt as i,it as a,r as o,tt as s,v as c,yt as l}from"./uc-index.cLS9Wck1.js";import{t as u}from"./uc-_plugin-vue_export-helper.BDNMzG2s.js";var d=e({default:()=>h}),f={class:`flex items-center gap-2`},p={class:`gva-theme-setting-label`},m={class:`flex items-center setting-controls`},h=u(Object.assign({name:`SettingItem`},{__name:`settingItem`,props:{label:{type:String,required:!0}},setup(e){let u=o(),{config:d}=c(u),h=r(()=>({"--setting-primary-color":d.value.primaryColor,"--setting-primary-color-opacity":d.value.primaryColor+`40`}));return(r,o)=>(i(),a(`div`,{class:`gva-theme-setting-item`,style:t(h.value)},[s(`div`,f,[s(`span`,p,n(e.label),1),l(r.$slots,`suffix`,{},void 0,!0)]),s(`div`,m,[l(r.$slots,`default`,{},void 0,!0)])],4))}}),[[`__scopeId`,`data-v-4c55bfff`]]);export{d as n,h as t};

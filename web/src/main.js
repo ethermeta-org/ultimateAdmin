@@ -1,12 +1,9 @@
-import './style/element_visiable.scss'
-import 'element-plus/theme-chalk/dark/css-vars.css'
+import '@siemens/ix/css/default.css'
 import 'uno.css'
-import { createApp } from 'vue'
-import ElementPlus from 'element-plus'
-import { setupVueRootValidator } from 'vite-check-multiple-dom/client'
+import './style/main.scss'
 
-import 'element-plus/dist/index.css'
-import './core/gin-vue-admin'
+import { createApp } from 'vue'
+import { ixPlugin } from '@siemens/ix-vue'
 import router from '@/router/index'
 import '@/permission'
 import run from '@/core/gin-vue-admin.js'
@@ -19,16 +16,13 @@ const app = createApp(App)
 
 app.config.productionTip = false
 
-setupVueRootValidator(app, {
-  lang: 'zh'
-})
-
 app
+  .use(ixPlugin)
   .use(run)
-  .use(ElementPlus)
   .use(store)
   .use(auth)
   .use(clickOutSide)
   .use(router)
   .mount('#app')
+
 export default app

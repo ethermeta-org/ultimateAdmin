@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+import{$t as e,At as t,Bt as n,Dt as r,Jt as i,Mt as a,Ot as o,X as s,ht as c,kt as l,nn as u}from"./uc-index.CbQj4-s2.js";var d={class:`flex items-center justify-between gap-2 w-full`},f={__name:`warningBar`,props:{title:{type:String,default:``},href:{type:String,default:``}},setup(f){let p=f,m=r(()=>{let e=String(p.href||``).trim();return e.startsWith(`https://`)||e.startsWith(`http://`)||e.startsWith(`/`)?e:``}),h=()=>{m.value&&window.open(m.value,`_blank`,`noopener,noreferrer`)};return(r,p)=>(n(),l(e(s),{type:`warning`,persistent:!0,class:`block mb-3`},{default:i(()=>[o(`div`,d,[o(`span`,null,u(f.title),1),m.value?(n(),l(e(c),{key:0,variant:`tertiary`,onClick:h},{default:i(()=>[...p[0]||=[a(` 查看详情 `,-1)]]),_:1})):t(``,!0)])]),_:1}))}};export{f as t};

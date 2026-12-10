@@ -4,13 +4,9 @@ import * as path from 'path'
 import { loadEnv } from 'vite'
 import vuePlugin from '@vitejs/plugin-vue'
 import VueFilePathPlugin from './vitePlugin/componentName/index.js'
-import { svgBuilder } from 'gva-vite-svg'
-import vueRootValidator from 'vite-check-multiple-dom'
-import { AddSecret } from './vitePlugin/secret'
 import UnoCSS from '@unocss/vite'
 
 export default ({ mode }) => {
-  AddSecret('')
   const env = loadEnv(mode, process.cwd())
   viteLogo(env)
 
@@ -52,7 +48,7 @@ export default ({ mode }) => {
       manifest: false,
       sourcemap: false,
       outDir,
-      target: 'es2015',
+      target: 'es2022',
       rolldownOptions: {
         output: {
           entryFileNames: 'assets/uc-[name].[hash].js',
@@ -63,11 +59,9 @@ export default ({ mode }) => {
     },
     plugins: [
       vuePlugin(),
-      svgBuilder(['./src/assets/icons/'], base, outDir, 'assets', mode),
       [Banner('\n ultimateController Admin \n')],
       VueFilePathPlugin('./src/pathInfo.json'),
-      UnoCSS(),
-      vueRootValidator()
+      UnoCSS()
     ]
   }
 }

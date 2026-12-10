@@ -2,7 +2,7 @@
 <template>
   <div>
     <router-view v-slot="{ Component }">
-      <transition mode="out-in" name="el-fade-in-linear">
+      <transition mode="out-in" name="fade">
         <keep-alive :include="routerStore.keepAliveRouters">
           <div>
             <component :is="Component" />

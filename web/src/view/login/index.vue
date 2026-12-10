@@ -1,158 +1,131 @@
 <template>
-  <div id="userLayout" class="w-full h-full relative">
-    <div
-      class="rounded-lg flex items-center justify-evenly w-full h-full md:w-screen md:h-screen md:bg-[#194bfb] bg-white"
-    >
-      <div class="md:w-3/5 w-10/12 h-full flex items-center justify-evenly">
-        <div
-          class="oblique h-[130%] w-3/5 bg-white dark:bg-slate-900 transform -rotate-12 absolute -ml-52"
-        />
-        <div
-          class="z-[999] pt-12 pb-10 md:w-96 w-full rounded-lg flex flex-col justify-between box-border"
-        >
-          <div>
-            <div class="flex items-center justify-center">
-              <Logo :size="6" />
-            </div>
-            <div class="mb-9">
-              <p class="text-center text-3xl font-bold">
+  <div
+    id="userLayout"
+    class="min-h-screen w-full flex flex-col justify-between bg-[var(--si-sys-color-background-0)] text-[var(--si-sys-color-text-primary)] px-4 py-6"
+  >
+    <div class="flex justify-end">
+      <IxIconButton
+        :icon="appStore.isDark ? 'sun' : 'moon'"
+        variant="subtle-tertiary"
+        :aria-label="appStore.isDark ? '切换到浅色模式' : '切换到深色模式'"
+        @click="appStore.toggleTheme(!appStore.isDark)"
+      />
+    </div>
+
+    <div class="w-full max-w-md mx-auto my-auto">
+      <IxCard class="w-full">
+        <IxCardContent>
+          <div class="w-full p-6 flex flex-col gap-6">
+            <div class="flex flex-col items-center text-center gap-2 w-full">
+              <Logo :size="3.5" />
+              <h1 class="m-0 text-xl font-bold tracking-tight">
                 {{ $GIN_VUE_ADMIN.appName }}
-              </p>
-              <p class="text-center text-sm font-normal text-gray-500 mt-2.5">
+              </h1>
+              <p class="m-0 text-xs text-[var(--si-sys-color-text-secondary)]">
                 Industrial Motion &amp; PLC Controller Operations Portal
               </p>
             </div>
-            <el-form
-              ref="loginForm"
-              :model="loginFormData"
-              :rules="rules"
-              :validate-on-rule-change="false"
-              @keyup.enter="submitForm"
-            >
-              <el-form-item prop="username" class="mb-6">
-                <el-input
-                  v-model="loginFormData.username"
-                  size="large"
-                  placeholder="请输入用户名"
-                  suffix-icon="user"
-                />
-              </el-form-item>
-              <el-form-item prop="password" class="mb-6">
-                <el-input
-                  v-model="loginFormData.password"
-                  show-password
-                  size="large"
-                  type="password"
-                  placeholder="请输入密码"
-                />
-              </el-form-item>
-              <el-form-item
-                v-if="loginFormData.openCaptcha"
-                prop="captcha"
-                class="mb-6"
+
+            <form novalidate class="flex flex-col gap-4 w-full" @submit.prevent="submitForm">
+              <IxInput
+                v-model="loginFormData.username"
+                name="username"
+                label="用户名"
+                placeholder="请输入用户名"
+                :class="{ 'ix-invalid': Boolean(errors.username) }"
+                :invalid-text="errors.username"
+                @valueChange="errors.username = ''"
               >
-                <div class="flex w-full justify-between">
-                  <el-input
-                    v-model="loginFormData.captcha"
-                    placeholder="请输入验证码"
-                    size="large"
-                    class="flex-1 mr-5"
-                  />
-                  <div class="w-1/3 h-11 bg-[#c3d4f2] rounded">
-                    <img
-                      v-if="picPath"
-                      class="w-full h-full cursor-pointer"
-                      :src="picPath"
-                      alt="请输入验证码"
-                      @click="loginVerify()"
-                    />
-                  </div>
-                </div>
-              </el-form-item>
-              <el-form-item class="mb-6">
-                <el-button
-                  class="shadow shadow-active h-11 w-full"
-                  type="primary"
-                  size="large"
-                  @click="submitForm"
-                  >登 录</el-button
+                <IxIcon slot="start" name="user" size="16" />
+              </IxInput>
+
+              <IxInput
+                v-model="loginFormData.password"
+                name="password"
+                type="password"
+                label="密码"
+                placeholder="请输入密码"
+                :class="{ 'ix-invalid': Boolean(errors.password) }"
+                :invalid-text="errors.password"
+                @valueChange="errors.password = ''"
+              >
+                <IxIcon slot="start" name="lock" size="16" />
+              </IxInput>
+
+              <div v-if="loginFormData.openCaptcha" class="flex items-end gap-3 w-full">
+                <IxInput
+                  v-model="loginFormData.captcha"
+                  name="captcha"
+                  class="flex-1 min-w-0"
+                  label="验证码"
+                  placeholder="请输入验证码"
+                  :class="{ 'ix-invalid': Boolean(errors.captcha) }"
+                  :invalid-text="errors.captcha"
+                  @valueChange="errors.captcha = ''"
+                />
+                <button
+                  type="button"
+                  class="h-9 w-28 shrink-0 rounded overflow-hidden border border-[var(--si-sys-color-border-3)] bg-[var(--si-sys-color-background-2)] p-0 cursor-pointer"
+                  title="点击刷新验证码"
+                  @click="loginVerify"
                 >
-              </el-form-item>
-            </el-form>
+                  <img
+                    v-if="picPath"
+                    class="w-full h-full object-cover"
+                    :src="picPath"
+                    alt="验证码"
+                  />
+                </button>
+              </div>
+
+              <IxButton
+                type="submit"
+                variant="primary"
+                class="w-full mt-2"
+                :loading="submitting"
+              >
+                登 录
+              </IxButton>
+            </form>
           </div>
-        </div>
-      </div>
-      <div class="hidden md:block w-1/2 h-full float-right bg-[#194bfb]">
-        <img
-          class="h-full object-cover"
-          src="@/assets/login_right_banner.jpg"
-          alt="banner"
-        />
-      </div>
+        </IxCardContent>
+      </IxCard>
     </div>
 
-    <BottomInfo class="left-0 right-0 absolute bottom-3 mx-auto w-full z-20" />
+    <div class="pt-4">
+      <BottomInfo />
+    </div>
   </div>
 </template>
 
 <script setup>
+  import { reactive, ref } from 'vue'
+  import {
+    IxButton,
+    IxCard,
+    IxCardContent,
+    IxIcon,
+    IxIconButton,
+    IxInput
+  } from '@siemens/ix-vue'
   import { captcha } from '@/api/user'
   import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
-  import { reactive, ref } from 'vue'
-  import { ElMessage } from 'element-plus'
-  import { useUserStore } from '@/pinia/modules/user'
   import Logo from '@/components/logo/index.vue'
+  import { useAppStore } from '@/pinia'
+  import { useUserStore } from '@/pinia/modules/user'
+  import { toastError } from '@/utils/ixFeedback'
 
   defineOptions({
     name: 'Login'
   })
 
+  const appStore = useAppStore()
+  const userStore = useUserStore()
+
   const captchaRequiredLength = ref(6)
-  const checkUsername = (rule, value, callback) => {
-    if (!value || value.length < 4) {
-      return callback(new Error('请输入正确的用户名'))
-    }
-    callback()
-  }
-  const checkPassword = (rule, value, callback) => {
-    if (!value || value.length < 6) {
-      return callback(new Error('请输入正确的密码'))
-    }
-    callback()
-  }
-  const checkCaptcha = (rule, value, callback) => {
-    if (!loginFormData.openCaptcha) {
-      return callback()
-    }
-    const sanitizedValue = (value || '').replace(/\s+/g, '')
-    if (!sanitizedValue) {
-      return callback(new Error('请输入验证码'))
-    }
-    if (!/^\d+$/.test(sanitizedValue)) {
-      return callback(new Error('验证码须为数字'))
-    }
-    if (sanitizedValue.length < captchaRequiredLength.value) {
-      return callback(
-        new Error(`请输入至少${captchaRequiredLength.value}位数字验证码`)
-      )
-    }
-    if (sanitizedValue !== value) {
-      loginFormData.captcha = sanitizedValue
-    }
-    callback()
-  }
-
-  const loginVerify = async () => {
-    const ele = await captcha()
-    captchaRequiredLength.value = Number(ele.data?.captchaLength) || 0
-    picPath.value = ele.data?.picPath
-    loginFormData.captchaId = ele.data?.captchaId
-    loginFormData.openCaptcha = Boolean(ele.data?.openCaptcha)
-  }
-  loginVerify()
-
-  const loginForm = ref(null)
   const picPath = ref('')
+  const submitting = ref(false)
+
   const loginFormData = reactive({
     username: 'admin',
     password: '',
@@ -160,29 +133,73 @@
     captchaId: '',
     openCaptcha: false
   })
-  const rules = reactive({
-    username: [{ validator: checkUsername, trigger: 'blur' }],
-    password: [{ validator: checkPassword, trigger: 'blur' }],
-    captcha: [{ validator: checkCaptcha, trigger: 'blur' }]
+
+  const errors = reactive({
+    username: '',
+    password: '',
+    captcha: ''
   })
 
-  const userStore = useUserStore()
-  const submitForm = () => {
-    loginForm.value.validate(async (v) => {
-      if (!v) {
-        ElMessage({
-          type: 'error',
-          message: '请正确填写登录信息',
-          showClose: true
-        })
-        return false
+  const loginVerify = async () => {
+    try {
+      const ele = await captcha()
+      captchaRequiredLength.value = Number(ele.data?.captchaLength) || 0
+      picPath.value = ele.data?.picPath || ''
+      loginFormData.captchaId = ele.data?.captchaId || ''
+      loginFormData.openCaptcha = Boolean(ele.data?.openCaptcha)
+    } catch {
+      picPath.value = ''
+    }
+  }
+  loginVerify()
+
+  const validateForm = () => {
+    errors.username = ''
+    errors.password = ''
+    errors.captcha = ''
+
+    const username = String(loginFormData.username || '').trim()
+    if (!username || username.length < 4) {
+      errors.username = '请输入至少 4 位用户名'
+    }
+
+    const password = String(loginFormData.password || '')
+    if (!password || password.length < 6) {
+      errors.password = '请输入至少 6 位密码'
+    }
+
+    if (loginFormData.openCaptcha) {
+      const sanitized = String(loginFormData.captcha || '').replace(/\s+/g, '')
+      loginFormData.captcha = sanitized
+      if (!sanitized) {
+        errors.captcha = '请输入验证码'
+      } else if (!/^\d+$/.test(sanitized)) {
+        errors.captcha = '验证码须为数字'
+      } else if (sanitized.length < captchaRequiredLength.value) {
+        errors.captcha = `请输入至少 ${captchaRequiredLength.value} 位数字验证码`
       }
-      const flag = await userStore.LoginIn(loginFormData)
+    }
+
+    return !errors.username && !errors.password && !errors.captcha
+  }
+
+  const submitForm = async () => {
+    if (submitting.value) return
+    if (!validateForm()) {
+      toastError('请正确填写登录信息')
+      return
+    }
+    submitting.value = true
+    try {
+      const flag = await userStore.LoginIn({
+        ...loginFormData,
+        username: String(loginFormData.username || '').trim()
+      })
       if (!flag) {
         await loginVerify()
-        return false
       }
-      return true
-    })
+    } finally {
+      submitting.value = false
+    }
   }
 </script>

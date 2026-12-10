@@ -1,277 +1,272 @@
 <template>
-  <div>
-    <div class="gva-search-box">
-      <el-form :inline="true" :model="searchInfo">
-        <el-form-item label="请求方法">
-          <el-input v-model="searchInfo.method" placeholder="搜索条件" />
-        </el-form-item>
-        <el-form-item label="请求路径">
-          <el-input v-model="searchInfo.path" placeholder="搜索条件" />
-        </el-form-item>
-        <el-form-item label="结果状态码">
-          <el-input v-model="searchInfo.status" placeholder="搜索条件" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" icon="search" @click="onSubmit"
-            >查询</el-button
-          >
-          <el-button icon="refresh" @click="onReset">重置</el-button>
-        </el-form-item>
-      </el-form>
-    </div>
-    <div class="gva-table-box">
-      <div class="gva-btn-list">
-        <el-button
-          icon="delete"
-          :disabled="!multipleSelection.length"
-          @click="onDelete"
-          >删除</el-button
-        >
-      </div>
-      <el-table
-        ref="multipleTable"
-        :data="tableData"
-        style="width: 100%"
-        tooltip-effect="dark"
-        row-key="ID"
-        @selection-change="handleSelectionChange"
-      >
-        <el-table-column align="left" type="selection" width="55" />
-        <el-table-column align="left" label="操作人" width="140">
-          <template #default="scope">
-            <div>
-              {{ scope.row.user.userName }}({{ scope.row.user.nickName }})
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column align="left" label="日期" width="180">
-          <template #default="scope">{{
-            formatDate(scope.row.CreatedAt)
-          }}</template>
-        </el-table-column>
-        <el-table-column align="left" label="状态码" prop="status" width="120">
-          <template #default="scope">
-            <div>
-              <el-tag type="success">{{ scope.row.status }}</el-tag>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column align="left" label="请求IP" prop="ip" width="120" />
-        <el-table-column
-          align="left"
-          label="请求方法"
-          prop="method"
-          width="120"
-        />
-        <el-table-column
-          align="left"
-          label="请求路径"
-          prop="path"
-          width="240"
-        />
-        <el-table-column align="left" label="请求" prop="path" width="80">
-          <template #default="scope">
-            <div>
-              <el-popover
-                v-if="scope.row.body"
-                placement="left-start"
-                :width="444"
-              >
-                <div class="popover-box">
-                  <pre>{{ fmtBody(scope.row.body) }}</pre>
-                </div>
-                <template #reference>
-                  <el-icon style="cursor: pointer"><warning /></el-icon>
-                </template>
-              </el-popover>
+  <div class="uc-page">
+    <IxContentHeader
+      header-title="操作历史"
+      header-subtitle="查看所有管理接口操作审计记录与请求/响应载荷"
+    />
 
-              <span v-else>无</span>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column align="left" label="响应" prop="path" width="80">
-          <template #default="scope">
-            <div>
-              <el-popover
-                v-if="scope.row.resp"
-                placement="left-start"
-                :width="444"
-              >
-                <div class="popover-box">
-                  <pre>{{ fmtBody(scope.row.resp) }}</pre>
-                </div>
-                <template #reference>
-                  <el-icon style="cursor: pointer"><warning /></el-icon>
-                </template>
-              </el-popover>
-              <span v-else>无</span>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column align="left" label="操作">
-          <template #default="scope">
-            <el-button
-              icon="delete"
-              type="primary"
-              link
-              @click="deleteSysOperationRecordFunc(scope.row)"
-              >删除</el-button
-            >
-          </template>
-        </el-table-column>
-      </el-table>
-      <div class="gva-pagination">
-        <el-pagination
-          :current-page="page"
-          :page-size="pageSize"
-          :page-sizes="[10, 30, 50, 100]"
-          :total="total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @current-change="handleCurrentChange"
-          @size-change="handleSizeChange"
-        />
+    <form novalidate class="uc-search-box" @submit.prevent="onSubmit">
+      <IxInput v-model="searchInfo.method" class="w-40" label="请求方法" placeholder="GET / POST" />
+      <IxInput v-model="searchInfo.path" class="w-56" label="请求路径" placeholder="搜索路径" />
+      <IxInput v-model="searchInfo.status" class="w-36" label="状态码" placeholder="如 200" />
+      <div class="flex items-center gap-2">
+        <IxButton type="submit" variant="primary" icon="search">查询</IxButton>
+        <IxButton variant="secondary" icon="refresh" @click="onReset">重置</IxButton>
       </div>
+    </form>
+
+    <div class="uc-table-box">
+      <div class="uc-btn-list">
+        <IxButton
+          variant="danger-secondary"
+          icon="trashcan"
+          :disabled="!selectedKeys.length"
+          @click="onDelete"
+        >
+          批量删除 ({{ selectedKeys.length }})
+        </IxButton>
+      </div>
+
+      <IxDataTable
+        :columns="columns"
+        :rows="tableData"
+        row-key="ID"
+        selectable
+        v-model:selected-keys="selectedKeys"
+        :show-pagination="true"
+        :page="page"
+        :page-size="pageSize"
+        :total="total"
+        empty-text="暂无操作日志"
+        @page-change="handlePageChange"
+      >
+        <template #cell-operator="{ row }">
+          <span>
+            {{ row.user?.userName || '-' }}<template v-if="row.user?.nickName">({{ row.user.nickName }})</template>
+          </span>
+        </template>
+        <template #cell-createdAt="{ row }">
+          {{ formatDate(row.CreatedAt) }}
+        </template>
+        <template #cell-status="{ row }">
+          <IxPill :variant="Number(row.status) >= 400 ? 'danger' : 'success'">
+            {{ row.status }}
+          </IxPill>
+        </template>
+        <template #cell-body="{ row }">
+          <IxButton
+            v-if="row.body"
+            variant="subtle-tertiary"
+            icon="eye"
+            @click="openPayload('请求载荷 (Body)', row.body)"
+          >
+            查看
+          </IxButton>
+          <span v-else class="text-xs text-[var(--si-sys-color-text-secondary)]">无</span>
+        </template>
+        <template #cell-resp="{ row }">
+          <IxButton
+            v-if="row.resp"
+            variant="subtle-tertiary"
+            icon="eye"
+            @click="openPayload('响应载荷 (Response)', row.resp)"
+          >
+            查看
+          </IxButton>
+          <span v-else class="text-xs text-[var(--si-sys-color-text-secondary)]">无</span>
+        </template>
+        <template #cell-actions="{ row }">
+          <IxButton variant="danger-tertiary" icon="trashcan" @click="deleteSysOperationRecordFunc(row)">
+            删除
+          </IxButton>
+        </template>
+      </IxDataTable>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="payloadDialog.visible"
+        class="uc-modal-backdrop"
+        style="z-index: 1055"
+        @click.self="payloadDialog.visible = false"
+      >
+        <div class="uc-modal-panel max-w-2xl" role="dialog" aria-modal="true" :aria-label="payloadDialog.title">
+          <div class="uc-modal-header">
+            <h3 class="m-0 text-base font-semibold">{{ payloadDialog.title }}</h3>
+            <IxIconButton icon="close" variant="subtle-tertiary" size="24" aria-label="关闭" @click="payloadDialog.visible = false" />
+          </div>
+          <div class="uc-modal-body">
+            <pre class="uc-code-block m-0">{{ payloadDialog.content }}</pre>
+          </div>
+          <div class="uc-modal-footer">
+            <IxButton variant="primary" @click="payloadDialog.visible = false">关闭</IxButton>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
+  import { onBeforeUnmount, reactive, ref, watch } from 'vue'
+  import {
+    IxButton,
+    IxContentHeader,
+    IxIconButton,
+    IxInput,
+    IxPill
+  } from '@siemens/ix-vue'
   import {
     deleteSysOperationRecord,
-    getSysOperationRecordList,
-    deleteSysOperationRecordByIds
-  } from '@/api/sysOperationRecord' // 此处请自行替换地址
+    deleteSysOperationRecordByIds,
+    getSysOperationRecordList
+  } from '@/api/sysOperationRecord'
+  import IxDataTable from '@/components/ix/IxDataTable.vue'
   import { formatDate } from '@/utils/format'
-  import { ref } from 'vue'
-  import { ElMessage, ElMessageBox } from 'element-plus'
+  import {
+    confirmAction,
+    pushEscapeHandler,
+    toastSuccess,
+    toastWarning
+  } from '@/utils/ixFeedback'
 
   defineOptions({
     name: 'SysOperationRecord'
   })
 
+  const columns = [
+    { key: 'operator', label: '操作人', minWidth: '140px' },
+    { key: 'createdAt', label: '日期', width: '170px' },
+    { key: 'status', label: '状态码', width: '90px' },
+    { key: 'ip', label: '请求 IP', width: '130px' },
+    { key: 'method', label: '请求方法', width: '96px' },
+    { key: 'path', label: '请求路径', minWidth: '200px' },
+    { key: 'body', label: '请求', width: '90px' },
+    { key: 'resp', label: '响应', width: '90px' },
+    { key: 'actions', label: '操作', width: '90px' }
+  ]
+
   const page = ref(1)
   const total = ref(0)
   const pageSize = ref(10)
   const tableData = ref([])
-  const searchInfo = ref({})
-  const onReset = () => {
-    searchInfo.value = {}
-  }
-  // 条件搜索前端看此方法
-  const onSubmit = () => {
-    page.value = 1
-    if (searchInfo.value.status === '') {
-      searchInfo.value.status = null
+  const selectedKeys = ref([])
+  const searchInfo = ref({
+    method: '',
+    path: '',
+    status: ''
+  })
+
+  const payloadDialog = reactive({
+    visible: false,
+    title: '',
+    content: ''
+  })
+  let disposePayloadEscape = null
+
+  watch(
+    () => payloadDialog.visible,
+    (open) => {
+      disposePayloadEscape?.()
+      disposePayloadEscape = open
+        ? pushEscapeHandler(() => (payloadDialog.visible = false))
+        : null
     }
-    getTableData()
-  }
+  )
 
-  // 分页
-  const handleSizeChange = (val) => {
-    pageSize.value = val
-    getTableData()
-  }
+  onBeforeUnmount(() => {
+    disposePayloadEscape?.()
+    disposePayloadEscape = null
+  })
 
-  const handleCurrentChange = (val) => {
-    page.value = val
-    getTableData()
-  }
-
-  // 查询
   const getTableData = async () => {
+    const query = { ...searchInfo.value }
+    const trimmedStatus = String(query.status ?? '').trim()
+    if (!trimmedStatus) {
+      delete query.status
+    } else if (!/^-?\d+$/.test(trimmedStatus)) {
+      toastWarning('请求状态码需为整数')
+      return
+    } else {
+      query.status = trimmedStatus
+    }
     const table = await getSysOperationRecordList({
       page: page.value,
       pageSize: pageSize.value,
-      ...searchInfo.value
+      ...query
     })
     if (table.code === 0) {
-      tableData.value = table.data.list
-      total.value = table.data.total
-      page.value = table.data.page
-      pageSize.value = table.data.pageSize
+      tableData.value = table.data.list || []
+      total.value = table.data.total || 0
+      page.value = table.data.page || 1
+      pageSize.value = table.data.pageSize || 10
+      selectedKeys.value = []
     }
   }
-
   getTableData()
 
-  const multipleSelection = ref([])
-  const handleSelectionChange = (val) => {
-    multipleSelection.value = val
+  const onReset = () => {
+    searchInfo.value = { method: '', path: '', status: '' }
+    page.value = 1
+    getTableData()
   }
+
+  const onSubmit = () => {
+    page.value = 1
+    getTableData()
+  }
+
+  const handlePageChange = ({ page: nextPage, pageSize: nextSize }) => {
+    page.value = nextPage
+    pageSize.value = nextSize
+    getTableData()
+  }
+
   const onDelete = async () => {
-    ElMessageBox.confirm('确定要删除吗?', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }).then(async () => {
-      const ids = []
-      multipleSelection.value &&
-        multipleSelection.value.forEach((item) => {
-          ids.push(item.ID)
-        })
-      const res = await deleteSysOperationRecordByIds({ ids })
-      if (res.code === 0) {
-        ElMessage({
-          type: 'success',
-          message: '删除成功'
-        })
-        if (tableData.value.length === ids.length && page.value > 1) {
-          page.value--
-        }
-        getTableData()
-      }
+    if (!selectedKeys.value.length) return
+    const ok = await confirmAction({
+      title: '批量删除日志',
+      message: `确定要删除选中的 ${selectedKeys.value.length} 条操作日志吗？`
     })
-  }
-  const deleteSysOperationRecordFunc = async (row) => {
-    ElMessageBox.confirm('确定要删除吗?', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }).then(async () => {
-      const res = await deleteSysOperationRecord({ ID: row.ID })
-      if (res.code === 0) {
-        ElMessage({
-          type: 'success',
-          message: '删除成功'
-        })
-        if (tableData.value.length === 1 && page.value > 1) {
-          page.value--
-        }
-        getTableData()
+    if (!ok) return
+    const res = await deleteSysOperationRecordByIds({ ids: selectedKeys.value })
+    if (res.code === 0) {
+      toastSuccess('删除成功')
+      if (tableData.value.length === selectedKeys.value.length && page.value > 1) {
+        page.value--
       }
-    })
-  }
-  const fmtBody = (value) => {
-    try {
-      return JSON.parse(value)
-    } catch (_) {
-      return value
+      await getTableData()
     }
+  }
+
+  const deleteSysOperationRecordFunc = async (row) => {
+    const ok = await confirmAction({
+      title: '删除日志',
+      message: '确定要删除该条操作日志吗？'
+    })
+    if (!ok) return
+    const res = await deleteSysOperationRecord({ ID: row.ID })
+    if (res.code === 0) {
+      toastSuccess('删除成功')
+      if (tableData.value.length === 1 && page.value > 1) {
+        page.value--
+      }
+      await getTableData()
+    }
+  }
+
+  const formatPayload = (raw) => {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+      return JSON.stringify(parsed, null, 2)
+    } catch {
+      return String(raw || '')
+    }
+  }
+
+  const openPayload = (title, raw) => {
+    payloadDialog.title = title
+    payloadDialog.content = formatPayload(raw)
+    payloadDialog.visible = true
   }
 </script>
-
-<style lang="scss">
-  .table-expand {
-    padding-left: 60px;
-    font-size: 0;
-    label {
-      width: 90px;
-      color: #99a9bf;
-      .el-form-item {
-        margin-right: 0;
-        margin-bottom: 0;
-        width: 50%;
-      }
-    }
-  }
-  .popover-box {
-    background: #112435;
-    color: #f08047;
-    height: 600px;
-    width: 420px;
-    overflow: auto;
-  }
-  .popover-box::-webkit-scrollbar {
-    display: none; /* Chrome Safari */
-  }
-</style>

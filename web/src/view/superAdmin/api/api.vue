@@ -1,529 +1,536 @@
 <template>
-  <div>
-    <div class="gva-search-box">
-      <el-form ref="searchForm" :inline="true" :model="searchInfo">
-        <el-form-item label="路径">
-          <el-input v-model="searchInfo.path" placeholder="路径" />
-        </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="searchInfo.description" placeholder="描述" />
-        </el-form-item>
-        <el-form-item label="API分组">
-          <el-select
-            v-model="searchInfo.apiGroup"
-            clearable
-            placeholder="请选择"
-          >
-            <el-option
-              v-for="item in apiGroupOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="请求">
-          <el-select v-model="searchInfo.method" clearable placeholder="请选择">
-            <el-option
-              v-for="item in methodOptions"
-              :key="item.value"
-              :label="`${item.label}(${item.value})`"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" icon="search" @click="onSubmit">
-            查询
-          </el-button>
-          <el-button icon="refresh" @click="onReset"> 重置 </el-button>
-        </el-form-item>
-      </el-form>
-    </div>
-    <div class="gva-table-box">
-      <div class="gva-btn-list">
-        <el-button type="primary" icon="plus" @click="openDialog('addApi')">
-          新增
-        </el-button>
-        <el-button icon="delete" :disabled="!apis.length" @click="onDelete">
-          删除
-        </el-button>
-        <el-button icon="Refresh" @click="onFresh"> 刷新缓存 </el-button>
-        <el-button icon="Compass" @click="onSync"> 同步API </el-button>
+  <div class="uc-page">
+    <IxContentHeader
+      header-title="API 管理"
+      header-subtitle="管理系统 API 路由注册、增量同步与 Casbin 角色权限分配"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <IxButton variant="secondary" icon="refresh" @click="onFresh">刷新缓存</IxButton>
+        <IxButton variant="secondary" icon="hierarchy" @click="onSync">同步 API</IxButton>
+        <IxButton variant="primary" icon="add-circle" @click="openDialog('addApi')">新增</IxButton>
       </div>
-      <el-table
-        :data="tableData"
+    </IxContentHeader>
+
+    <form novalidate class="uc-search-box" @submit.prevent="onSubmit">
+      <IxInput v-model="searchInfo.path" class="w-48" label="路径" placeholder="路径" />
+      <IxInput v-model="searchInfo.description" class="w-48" label="描述" placeholder="描述" />
+      <div class="uc-field">
+        <label class="uc-field-label">API 分组</label>
+        <select v-model="searchInfo.apiGroup" class="uc-select min-w-[140px]">
+          <option value="">全部分组</option>
+          <option v-for="item in apiGroupOptions" :key="item.value" :value="item.value">
+            {{ item.label }}
+          </option>
+        </select>
+      </div>
+      <div class="uc-field">
+        <label class="uc-field-label">请求方法</label>
+        <select v-model="searchInfo.method" class="uc-select min-w-[140px]">
+          <option value="">全部方法</option>
+          <option v-for="item in methodOptions" :key="item.value" :value="item.value">
+            {{ item.label }} ({{ item.value }})
+          </option>
+        </select>
+      </div>
+      <div class="flex items-center gap-2">
+        <IxButton type="submit" variant="primary" icon="search">查询</IxButton>
+        <IxButton variant="secondary" icon="refresh" @click="onReset">重置</IxButton>
+      </div>
+    </form>
+
+    <div class="uc-table-box">
+      <div class="uc-btn-list">
+        <IxButton
+          variant="danger-secondary"
+          icon="trashcan"
+          :disabled="!selectedKeys.length"
+          @click="onDelete"
+        >
+          批量删除 ({{ selectedKeys.length }})
+        </IxButton>
+      </div>
+
+      <IxDataTable
+        :columns="columns"
+        :rows="tableData"
+        row-key="ID"
+        selectable
+        v-model:selected-keys="selectedKeys"
+        :sort-prop="sortProp"
+        :sort-order="sortOrder"
+        :show-pagination="true"
+        :page="page"
+        :page-size="pageSize"
+        :total="total"
+        empty-text="暂无 API 记录"
         @sort-change="sortChange"
-        @selection-change="handleSelectionChange"
+        @page-change="handlePageChange"
       >
-        <el-table-column type="selection" width="55" />
-        <el-table-column
-          align="left"
-          label="ID"
-          min-width="60"
-          prop="ID"
-          sortable="custom"
-        />
-        <el-table-column
-          align="left"
-          label="API路径"
-          min-width="150"
-          prop="path"
-          sortable="custom"
-        />
-        <el-table-column
-          align="left"
-          label="API分组"
-          min-width="150"
-          prop="apiGroup"
-          sortable="custom"
-        />
-        <el-table-column
-          align="left"
-          label="API简介"
-          min-width="150"
-          prop="description"
-          sortable="custom"
-        />
-        <el-table-column
-          align="left"
-          label="请求"
-          min-width="150"
-          prop="method"
-          sortable="custom"
-        >
-          <template #default="scope">
-            <div>
-              {{ scope.row.method }} / {{ methodFilter(scope.row.method) }}
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column align="left" fixed="right" label="操作" :min-width="appStore.operateMinWith">
-          <template #default="scope">
-            <el-button
-              icon="edit"
-              type="primary"
-              link
-              @click="editApiFunc(scope.row)"
-            >
+        <template #cell-method="{ row }">
+          <IxPill :variant="methodVariant(row.method)">
+            {{ row.method }} / {{ methodFilter(row.method) }}
+          </IxPill>
+        </template>
+        <template #cell-actions="{ row }">
+          <div class="flex flex-wrap items-center gap-1">
+            <IxButton variant="subtle-tertiary" icon="pen" @click="editApiFunc(row)">
               编辑
-            </el-button>
-            <el-button
-              icon="user"
-              type="primary"
-              link
-              @click="openAssignRoleDrawer(scope.row)"
-            >
+            </IxButton>
+            <IxButton variant="subtle-tertiary" icon="user" @click="openAssignRoleDrawer(row)">
               分配角色
-            </el-button>
-            <el-button
-              icon="delete"
-              type="primary"
-              link
-              @click="deleteApiFunc(scope.row)"
-            >
+            </IxButton>
+            <IxButton variant="danger-tertiary" icon="trashcan" @click="deleteApiFunc(row)">
               删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div class="gva-pagination">
-        <el-pagination
-          :current-page="page"
-          :page-size="pageSize"
-          :page-sizes="[10, 30, 50, 100]"
-          :total="total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @current-change="handleCurrentChange"
-          @size-change="handleSizeChange"
-        />
-      </div>
+            </IxButton>
+          </div>
+        </template>
+      </IxDataTable>
     </div>
 
-    <el-drawer
+    <!-- 同步路由抽屉 -->
+    <IxSideDrawer
       v-model="syncApiFlag"
-      :size="appStore.drawerSize"
-      :before-close="closeSyncDialog"
-      :show-close="false"
+      title="同步 API 路由"
+      width="920px"
     >
-      <warning-bar
-        title="同步API，不输入路由分组将不会被自动同步，如果api不需要参与鉴权，可以按忽略按钮进行忽略。"
-      />
-      <template #header>
-        <div class="flex justify-between items-center">
-          <span class="text-lg">同步路由</span>
-          <div>
-            <el-button @click="closeSyncDialog">
-              取 消
-            </el-button>
-            <el-button
-              type="primary"
-              :loading="syncing"
-              @click="enterSyncDialog"
-            >
-              确 定
-            </el-button>
+      <div class="flex flex-col gap-5">
+        <WarningBar title="同步 API，不输入路由分组将不会被自动同步，如果 API 不需要参与鉴权，可以按忽略按钮进行忽略。" />
+
+        <div>
+          <div class="text-sm font-semibold mb-2">
+            新增路由
+            <span class="text-xs font-normal text-[var(--si-sys-color-text-secondary)] ml-2">
+              存在于当前路由中，但尚未录入 api 表
+            </span>
           </div>
+          <IxDataTable
+            :columns="syncNewColumns"
+            :rows="syncApiData.newApis || []"
+            :loading="syncing"
+            :row-key="(row) => `${row.method}:${row.path}`"
+            empty-text="无待同步新增路由"
+          >
+            <template #cell-apiGroup="{ row }">
+              <div class="flex items-center gap-1.5">
+                <IxInput v-model="row.apiGroup" placeholder="分组名称" />
+                <select
+                  class="uc-select max-w-[110px]"
+                  :value="row.apiGroup || ''"
+                  @change="row.apiGroup = $event.target.value"
+                >
+                  <option value="">选择</option>
+                  <option v-for="item in apiGroupOptions" :key="item.value" :value="item.value">
+                    {{ item.label }}
+                  </option>
+                </select>
+              </div>
+            </template>
+            <template #cell-description="{ row }">
+              <IxInput v-model="row.description" placeholder="API 简介" />
+            </template>
+            <template #cell-method="{ row }">
+              {{ row.method }} / {{ methodFilter(row.method) }}
+            </template>
+            <template #cell-actions="{ row }">
+              <div class="flex items-center gap-1">
+                <IxButton variant="subtle-tertiary" icon="plus" @click="addApiFunc(row)">
+                  单条新增
+                </IxButton>
+                <IxButton variant="subtle-tertiary" @click="ignoreApiFunc(row, true)">
+                  忽略
+                </IxButton>
+              </div>
+            </template>
+          </IxDataTable>
         </div>
+
+        <div>
+          <div class="text-sm font-semibold mb-2">
+            已删除路由
+            <span class="text-xs font-normal text-[var(--si-sys-color-text-secondary)] ml-2">
+              确定同步后将从 api 表中移除
+            </span>
+          </div>
+          <IxDataTable
+            :columns="syncStaticColumns"
+            :rows="syncApiData.deleteApis || []"
+            :row-key="(row) => `${row.method}:${row.path}`"
+            empty-text="无待删除路由"
+          >
+            <template #cell-method="{ row }">
+              {{ row.method }} / {{ methodFilter(row.method) }}
+            </template>
+          </IxDataTable>
+        </div>
+
+        <div>
+          <div class="text-sm font-semibold mb-2">忽略路由</div>
+          <IxDataTable
+            :columns="syncIgnoreColumns"
+            :rows="syncApiData.ignoreApis || []"
+            :row-key="(row) => `${row.method}:${row.path}`"
+            empty-text="无忽略路由"
+          >
+            <template #cell-method="{ row }">
+              {{ row.method }} / {{ methodFilter(row.method) }}
+            </template>
+            <template #cell-actions="{ row }">
+              <IxButton variant="subtle-tertiary" @click="ignoreApiFunc(row, false)">
+                取消忽略
+              </IxButton>
+            </template>
+          </IxDataTable>
+        </div>
+      </div>
+
+      <template #footer>
+        <IxButton variant="secondary" @click="closeSyncDialog">取消</IxButton>
+        <IxButton variant="primary" :loading="syncing" @click="enterSyncDialog">确定同步</IxButton>
       </template>
+    </IxSideDrawer>
 
-      <h4>
-        新增路由
-        <span class="text-xs text-gray-500 mx-2 font-normal"
-          >存在于当前路由中，但是不存在于api表</span
-        >
-      </h4>
-      <el-table
-        v-loading="syncing"
-        :data="syncApiData.newApis"
-      >
-        <el-table-column
-          align="left"
-          label="API路径"
-          min-width="150"
-          prop="path"
-        />
-        <el-table-column
-          align="left"
-          label="API分组"
-          min-width="150"
-          prop="apiGroup"
-        >
-          <template #default="{ row }">
-            <el-select
-              v-model="row.apiGroup"
-              placeholder="请选择或新增"
-              allow-create
-              filterable
-              default-first-option
-            >
-              <el-option
-                v-for="item in apiGroupOptions"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
-          </template>
-        </el-table-column>
-        <el-table-column
-          align="left"
-          label="API简介"
-          min-width="150"
-          prop="description"
-        >
-          <template #default="{ row }">
-            <el-input v-model="row.description" autocomplete="off" />
-          </template>
-        </el-table-column>
-        <el-table-column
-          align="left"
-          label="请求"
-          min-width="150"
-          prop="method"
-        >
-          <template #default="scope">
-            <div>
-              {{ scope.row.method }} / {{ methodFilter(scope.row.method) }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" min-width="150" fixed="right">
-          <template #default="{ row }">
-            <el-button icon="plus" type="primary" link @click="addApiFunc(row)">
-              单条新增
-            </el-button>
-            <el-button
-              icon="sunrise"
-              type="primary"
-              link
-              @click="ignoreApiFunc(row, true)"
-            >
-              忽略
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <h4>
-        已删除路由
-        <span class="text-xs text-gray-500 ml-2 font-normal"
-          >已经不存在于当前项目的路由中，确定同步后会自动从apis表删除</span
-        >
-      </h4>
-      <el-table :data="syncApiData.deleteApis">
-        <el-table-column
-          align="left"
-          label="API路径"
-          min-width="150"
-          prop="path"
-        />
-        <el-table-column
-          align="left"
-          label="API分组"
-          min-width="150"
-          prop="apiGroup"
-        />
-        <el-table-column
-          align="left"
-          label="API简介"
-          min-width="150"
-          prop="description"
-        />
-        <el-table-column
-          align="left"
-          label="请求"
-          min-width="150"
-          prop="method"
-        >
-          <template #default="scope">
-            <div>
-              {{ scope.row.method }} / {{ methodFilter(scope.row.method) }}
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <h4>
-        忽略路由
-        <span class="text-xs text-gray-500 ml-2 font-normal"
-          >忽略路由不参与api同步，常见为不需要进行鉴权行为的路由</span
-        >
-      </h4>
-      <el-table :data="syncApiData.ignoreApis">
-        <el-table-column
-          align="left"
-          label="API路径"
-          min-width="150"
-          prop="path"
-        />
-        <el-table-column
-          align="left"
-          label="API分组"
-          min-width="150"
-          prop="apiGroup"
-        />
-        <el-table-column
-          align="left"
-          label="API简介"
-          min-width="150"
-          prop="description"
-        />
-        <el-table-column
-          align="left"
-          label="请求"
-          min-width="150"
-          prop="method"
-        >
-          <template #default="scope">
-            <div>
-              {{ scope.row.method }} / {{ methodFilter(scope.row.method) }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" min-width="150" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              icon="sunny"
-              type="primary"
-              link
-              @click="ignoreApiFunc(row, false)"
-            >
-              取消忽略
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-drawer>
-
-    <el-drawer
+    <!-- 新增 / 编辑 API 抽屉 -->
+    <IxSideDrawer
       v-model="dialogFormVisible"
-      :size="appStore.drawerSize"
-      :before-close="closeDialog"
-      :show-close="false"
+      :title="dialogTitle"
+      width="540px"
+      @close="initForm"
     >
-      <template #header>
-        <div class="flex justify-between items-center">
-          <span class="text-lg">{{ dialogTitle }}</span>
-          <div>
-            <el-button @click="closeDialog"> 取 消 </el-button>
-            <el-button type="primary" @click="enterDialog"> 确 定 </el-button>
-          </div>
-        </div>
-      </template>
+      <div class="flex flex-col gap-4">
+        <WarningBar title="新增 API，需要在角色管理内配置权限才可使用" />
 
-      <warning-bar title="新增API，需要在角色管理内配置权限才可使用" />
-      <el-form ref="apiForm" :model="form" :rules="rules" label-width="80px">
-        <el-form-item label="路径" prop="path">
-          <el-input v-model="form.path" autocomplete="off" />
-        </el-form-item>
-        <el-form-item label="请求" prop="method">
-          <el-select
-            v-model="form.method"
-            placeholder="请选择"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="item in methodOptions"
-              :key="item.value"
-              :label="`${item.label}(${item.value})`"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="api分组" prop="apiGroup">
-          <el-select
-            v-model="form.apiGroup"
-            placeholder="请选择或新增"
-            allow-create
-            filterable
-            default-first-option
-          >
-            <el-option
-              v-for="item in apiGroupOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="api简介" prop="description">
-          <el-input v-model="form.description" autocomplete="off" />
-        </el-form-item>
-      </el-form>
-    </el-drawer>
+        <form novalidate class="flex flex-col gap-4" @submit.prevent="enterDialog">
+          <IxInput
+            v-model="form.path"
+            label="路径"
+            placeholder="例如 /api/user/getUserList"
+            :class="{ 'ix-invalid': Boolean(formErrors.path) }"
+            :invalid-text="formErrors.path"
+            @valueChange="formErrors.path = ''"
+          />
+
+          <div class="uc-field">
+            <label class="uc-field-label uc-required">请求方法</label>
+            <select
+              v-model="form.method"
+              class="uc-select w-full"
+              @change="formErrors.method = ''"
+            >
+              <option value="">请选择请求方法</option>
+              <option v-for="item in methodOptions" :key="item.value" :value="item.value">
+                {{ item.label }} ({{ item.value }})
+              </option>
+            </select>
+            <div v-if="formErrors.method" class="text-xs text-[var(--si-sys-color-text-danger)]">
+              {{ formErrors.method }}
+            </div>
+          </div>
+
+          <div class="uc-field">
+            <label class="uc-field-label uc-required">API 分组</label>
+            <div class="flex items-center gap-2">
+              <IxInput
+                v-model="form.apiGroup"
+                class="flex-1 min-w-0"
+                placeholder="输入新分组或从右侧选择"
+                :class="{ 'ix-invalid': Boolean(formErrors.apiGroup) }"
+                :invalid-text="formErrors.apiGroup"
+                @valueChange="formErrors.apiGroup = ''"
+              />
+              <select
+                class="uc-select w-36"
+                :value="form.apiGroup"
+                @change="form.apiGroup = $event.target.value; formErrors.apiGroup = ''"
+              >
+                <option value="">已有分组...</option>
+                <option v-for="item in apiGroupOptions" :key="item.value" :value="item.value">
+                  {{ item.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <IxInput
+            v-model="form.description"
+            label="API 简介"
+            placeholder="请输入 API 功能简介"
+            :class="{ 'ix-invalid': Boolean(formErrors.description) }"
+            :invalid-text="formErrors.description"
+            @valueChange="formErrors.description = ''"
+          />
+        </form>
+      </div>
+      <template #footer>
+        <IxButton variant="secondary" @click="closeDialog">取消</IxButton>
+        <IxButton variant="primary" @click="enterDialog">确定</IxButton>
+      </template>
+    </IxSideDrawer>
 
     <!-- 分配给角色抽屉 -->
-    <el-drawer
+    <IxSideDrawer
       v-model="assignRoleDrawerVisible"
-      :size="appStore.drawerSize"
-      :show-close="false"
-      destroy-on-close
+      :title="`分配角色 - ${assignApiRow.description || assignApiRow.path || ''}`"
+      width="500px"
     >
-      <template #header>
-        <div class="flex justify-between items-center">
-          <span class="text-lg">分配角色 - {{ assignApiRow.description }}</span>
-          <div>
-            <el-button @click="assignRoleDrawerVisible = false">取 消</el-button>
-            <el-button type="primary" :loading="assignRoleSubmitting" @click="confirmAssignRole">确 定</el-button>
-          </div>
+      <div class="flex flex-col gap-3">
+        <WarningBar title="注：保存时将全量覆盖该 API 的角色关联关系，并自动刷新 Casbin 缓存" />
+        <div
+          v-if="assignRoleLoading"
+          class="flex items-center gap-2 py-4 justify-center text-xs text-[var(--si-sys-color-text-secondary)]"
+          role="status"
+          aria-live="polite"
+        >
+          <IxSpinner size="sm" />
+          <span>正在加载角色权限...</span>
         </div>
+        <IxCheckTree
+          v-else
+          v-model="selectedRoleIds"
+          :nodes="authorityTreeData"
+          id-key="authorityId"
+          label-key="authorityName"
+          :check-strictly="true"
+          empty-text="暂无角色"
+        />
+      </div>
+      <template #footer>
+        <IxButton variant="secondary" @click="assignRoleDrawerVisible = false">取消</IxButton>
+        <IxButton
+          variant="primary"
+          :disabled="assignRoleLoading || assignRoleSubmitting"
+          :loading="assignRoleSubmitting"
+          @click="confirmAssignRole"
+        >
+          确定
+        </IxButton>
       </template>
-      <warning-bar title="注：保存时将全量覆盖该API的角色关联关系，并自动刷新Casbin缓存" />
-      <el-tree
-        ref="roleTreeRef"
-        v-loading="assignRoleLoading"
-        :data="authorityTreeData"
-        :props="{ label: 'authorityName', children: 'children' }"
-        node-key="authorityId"
-        show-checkbox
-        check-strictly
-        default-expand-all
-      />
-    </el-drawer>
+    </IxSideDrawer>
   </div>
 </template>
 
 <script setup>
+  import { reactive, ref } from 'vue'
   import {
-    getApiById,
-    getApiList,
+    IxButton,
+    IxContentHeader,
+    IxInput,
+    IxPill,
+    IxSpinner
+  } from '@siemens/ix-vue'
+  import {
     createApi,
-    updateApi,
     deleteApi,
     deleteApisByIds,
-    freshCasbin,
-    syncApi,
-    getApiGroups,
-    ignoreApi,
     enterSyncApi,
+    freshCasbin,
+    getApiById,
+    getApiGroups,
+    getApiList,
     getApiRoles,
-    setApiRoles
+    ignoreApi,
+    setApiRoles,
+    syncApi,
+    updateApi
   } from '@/api/api'
   import { getAuthorityList } from '@/api/authority'
-  import { toSQLLine } from '@/utils/stringFun'
   import WarningBar from '@/components/warningBar/warningBar.vue'
-  import { ref, nextTick } from 'vue'
-  import { ElMessage, ElMessageBox } from 'element-plus'
-  import { useAppStore } from "@/pinia";
+  import IxCheckTree from '@/components/ix/IxCheckTree.vue'
+  import IxDataTable from '@/components/ix/IxDataTable.vue'
+  import IxSideDrawer from '@/components/ix/IxSideDrawer.vue'
+  import {
+    confirmAction,
+    toastError,
+    toastSuccess
+  } from '@/utils/ixFeedback'
+  import { toSQLLine } from '@/utils/stringFun'
 
   defineOptions({
     name: 'Api'
   })
 
-  const appStore = useAppStore()
+  const columns = [
+    { key: 'ID', label: 'ID', width: '76px', sortable: true },
+    { key: 'path', label: 'API 路径', minWidth: '170px', sortable: true },
+    { key: 'apiGroup', label: 'API 分组', minWidth: '130px', sortable: true },
+    { key: 'description', label: 'API 简介', minWidth: '160px', sortable: true },
+    { key: 'method', label: '请求方法', minWidth: '140px', sortable: true },
+    { key: 'actions', label: '操作', width: '240px' }
+  ]
 
-  const methodFilter = (value) => {
-    const target = methodOptions.value.filter((item) => item.value === value)[0]
-    return target && `${target.label}`
-  }
+  const syncNewColumns = [
+    { key: 'path', label: 'API 路径', minWidth: '160px' },
+    { key: 'apiGroup', label: 'API 分组', minWidth: '210px' },
+    { key: 'description', label: 'API 简介', minWidth: '160px' },
+    { key: 'method', label: '请求', width: '110px' },
+    { key: 'actions', label: '操作', width: '150px' }
+  ]
 
-  const apis = ref([])
-  const form = ref({
-    path: '',
-    apiGroup: '',
-    method: '',
-    description: ''
-  })
-  const methodOptions = ref([
-    {
-      value: 'POST',
-      label: '创建',
-      type: 'success'
-    },
-    {
-      value: 'GET',
-      label: '查看',
-      type: ''
-    },
-    {
-      value: 'PUT',
-      label: '更新',
-      type: 'warning'
-    },
-    {
-      value: 'DELETE',
-      label: '删除',
-      type: 'danger'
-    }
-  ])
+  const syncStaticColumns = [
+    { key: 'path', label: 'API 路径', minWidth: '160px' },
+    { key: 'apiGroup', label: 'API 分组', minWidth: '130px' },
+    { key: 'description', label: 'API 简介', minWidth: '160px' },
+    { key: 'method', label: '请求', width: '110px' }
+  ]
 
-  const type = ref('')
-  const rules = ref({
-    path: [{ required: true, message: '请输入api路径', trigger: 'blur' }],
-    apiGroup: [{ required: true, message: '请输入组名称', trigger: 'blur' }],
-    method: [{ required: true, message: '请选择请求方式', trigger: 'blur' }],
-    description: [{ required: true, message: '请输入api介绍', trigger: 'blur' }]
-  })
+  const syncIgnoreColumns = [
+    ...syncStaticColumns,
+    { key: 'actions', label: '操作', width: '110px' }
+  ]
+
+  const methodOptions = [
+    { value: 'POST', label: '创建', variant: 'success' },
+    { value: 'GET', label: '查看', variant: 'information' },
+    { value: 'PUT', label: '更新', variant: 'warning' },
+    { value: 'DELETE', label: '删除', variant: 'danger' }
+  ]
+
+  const methodFilter = (value) =>
+    methodOptions.find((item) => item.value === value)?.label || ''
+
+  const methodVariant = (value) =>
+    methodOptions.find((item) => item.value === value)?.variant || 'neutral'
 
   const page = ref(1)
   const total = ref(0)
   const pageSize = ref(10)
   const tableData = ref([])
-  const searchInfo = ref({})
+  const selectedKeys = ref([])
+  const sortProp = ref('')
+  const sortOrder = ref('')
+  const searchInfo = ref({
+    path: '',
+    description: '',
+    apiGroup: '',
+    method: ''
+  })
   const apiGroupOptions = ref([])
   const apiGroupMap = ref({})
 
   const getGroup = async () => {
     const res = await getApiGroups()
     if (res.code === 0) {
-      const groups = res.data.groups
-      apiGroupOptions.value = groups.map((item) => ({
+      apiGroupOptions.value = (res.data.groups || []).map((item) => ({
         label: item,
         value: item
       }))
-      apiGroupMap.value = res.data.apiGroupMap
+      apiGroupMap.value = res.data.apiGroupMap || {}
     }
+  }
+
+  const getTableData = async () => {
+    const table = await getApiList({
+      page: page.value,
+      pageSize: pageSize.value,
+      ...searchInfo.value
+    })
+    if (table.code === 0) {
+      tableData.value = table.data.list || []
+      total.value = table.data.total || 0
+      page.value = table.data.page || 1
+      pageSize.value = table.data.pageSize || 10
+      selectedKeys.value = []
+    }
+  }
+
+  getTableData()
+  getGroup()
+
+  const onReset = () => {
+    sortProp.value = ''
+    sortOrder.value = ''
+    searchInfo.value = {
+      path: '',
+      description: '',
+      apiGroup: '',
+      method: ''
+    }
+    page.value = 1
+    getTableData()
+  }
+
+  const onSubmit = () => {
+    page.value = 1
+    getTableData()
+  }
+
+  const handlePageChange = ({ page: nextPage, pageSize: nextSize }) => {
+    page.value = nextPage
+    pageSize.value = nextSize
+    getTableData()
+  }
+
+  const sortChange = ({ prop, order }) => {
+    sortProp.value = prop
+    sortOrder.value = order
+    if (prop) {
+      const col = prop === 'ID' ? 'id' : prop
+      searchInfo.value.orderKey = toSQLLine(col)
+      searchInfo.value.desc = order === 'desc'
+    } else {
+      delete searchInfo.value.orderKey
+      delete searchInfo.value.desc
+    }
+    getTableData()
+  }
+
+  const onDelete = async () => {
+    if (!selectedKeys.value.length) return
+    const ok = await confirmAction({
+      title: '批量删除 API',
+      message: `确定要删除选中的 ${selectedKeys.value.length} 条 API 记录吗？`
+    })
+    if (!ok) return
+    const res = await deleteApisByIds({ ids: selectedKeys.value })
+    if (res.code === 0) {
+      toastSuccess(res.msg || '删除成功')
+      if (tableData.value.length === selectedKeys.value.length && page.value > 1) {
+        page.value--
+      }
+      await getTableData()
+    }
+  }
+
+  const onFresh = async () => {
+    const ok = await confirmAction({
+      title: '刷新缓存',
+      message: '确定要刷新 Casbin 权限缓存吗？',
+      variant: 'information'
+    })
+    if (!ok) return
+    const res = await freshCasbin()
+    if (res.code === 0) {
+      toastSuccess(res.msg || '刷新成功')
+    }
+  }
+
+  // 同步 API
+  const syncApiData = ref({
+    newApis: [],
+    deleteApis: [],
+    ignoreApis: []
+  })
+  const syncApiFlag = ref(false)
+  const syncing = ref(false)
+
+  const onSync = async () => {
+    const res = await syncApi()
+    if (res.code === 0) {
+      ;(res.data.newApis || []).forEach((item) => {
+        item.apiGroup = apiGroupMap.value[item.path.split('/')[1]] || ''
+      })
+      syncApiData.value = res.data
+      syncApiFlag.value = true
+    }
+  }
+
+  const closeSyncDialog = () => {
+    syncApiFlag.value = false
   }
 
   const ignoreApiFunc = async (row, flag) => {
     const res = await ignoreApi({ path: row.path, method: row.method, flag })
     if (res.code === 0) {
-      ElMessage({
-        type: 'success',
-        message: res.msg
-      })
+      toastSuccess(res.msg || '操作成功')
       if (flag) {
         syncApiData.value.newApis = syncApiData.value.newApis.filter(
           (item) => !(item.path === row.path && item.method === row.method)
@@ -540,39 +547,23 @@
 
   const addApiFunc = async (row) => {
     if (!row.apiGroup) {
-      ElMessage({
-        type: 'error',
-        message: '请先选择API分组'
-      })
+      toastError('请先选择或填写 API 分组')
       return
     }
     if (!row.description) {
-      ElMessage({
-        type: 'error',
-        message: '请先填写API描述'
-      })
+      toastError('请先填写 API 描述')
       return
     }
     const res = await createApi(row)
     if (res.code === 0) {
-      ElMessage({
-        type: 'success',
-        message: '添加成功，请到角色管理页面分配权限',
-        showClose: true
-      })
+      toastSuccess('添加成功，请到角色管理页面分配权限')
       syncApiData.value.newApis = syncApiData.value.newApis.filter(
         (item) => !(item.path === row.path && item.method === row.method)
       )
+      await getTableData()
+      await getGroup()
     }
-    getTableData()
-    getGroup()
   }
-
-  const closeSyncDialog = () => {
-    syncApiFlag.value = false
-  }
-
-  const syncing = ref(false)
 
   const enterSyncDialog = async () => {
     if (
@@ -580,142 +571,44 @@
         (item) => !item.apiGroup || !item.description
       )
     ) {
-      ElMessage({
-        type: 'error',
-        message: '存在API未分组或未填写描述'
-      })
+      toastError('存在 API 未分组或未填写描述')
       return
     }
-
     syncing.value = true
-    const res = await enterSyncApi(syncApiData.value)
-    syncing.value = false
-    if (res.code === 0) {
-      ElMessage({
-        type: 'success',
-        message: res.msg
-      })
-      syncApiFlag.value = false
-      getTableData()
-    }
-  }
-
-  const onReset = () => {
-    searchInfo.value = {}
-    getTableData()
-  }
-  // 搜索
-
-  const onSubmit = () => {
-    page.value = 1
-    getTableData()
-  }
-
-  // 分页
-  const handleSizeChange = (val) => {
-    pageSize.value = val
-    getTableData()
-  }
-
-  const handleCurrentChange = (val) => {
-    page.value = val
-    getTableData()
-  }
-
-  // 排序
-  const sortChange = ({ prop, order }) => {
-    if (prop) {
-      if (prop === 'ID') {
-        prop = 'id'
-      }
-      searchInfo.value.orderKey = toSQLLine(prop)
-      searchInfo.value.desc = order === 'descending'
-    }
-    getTableData()
-  }
-
-  // 查询
-  const getTableData = async () => {
-    const table = await getApiList({
-      page: page.value,
-      pageSize: pageSize.value,
-      ...searchInfo.value
-    })
-    if (table.code === 0) {
-      tableData.value = table.data.list
-      total.value = table.data.total
-      page.value = table.data.page
-      pageSize.value = table.data.pageSize
-    }
-  }
-
-  getTableData()
-  getGroup()
-  // 批量操作
-  const handleSelectionChange = (val) => {
-    apis.value = val
-  }
-
-  const onDelete = async () => {
-    ElMessageBox.confirm('确定要删除吗?', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }).then(async () => {
-      const ids = apis.value.map((item) => item.ID)
-      const res = await deleteApisByIds({ ids })
+    try {
+      const res = await enterSyncApi(syncApiData.value)
       if (res.code === 0) {
-        ElMessage({
-          type: 'success',
-          message: res.msg
-        })
-        if (tableData.value.length === ids.length && page.value > 1) {
-          page.value--
-        }
-        getTableData()
+        toastSuccess(res.msg || '同步成功')
+        syncApiFlag.value = false
+        await getTableData()
+        await getGroup()
       }
-    })
-  }
-  const onFresh = async () => {
-    ElMessageBox.confirm('确定要刷新缓存吗?', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }).then(async () => {
-      const res = await freshCasbin()
-      if (res.code === 0) {
-        ElMessage({
-          type: 'success',
-          message: res.msg
-        })
-      }
-    })
+    } finally {
+      syncing.value = false
+    }
   }
 
-  const syncApiData = ref({
-    newApis: [],
-    deleteApis: [],
-    ignoreApis: []
+  // 新增 / 编辑 API
+  const form = ref({
+    path: '',
+    apiGroup: '',
+    method: '',
+    description: ''
   })
+  const formErrors = reactive({
+    path: '',
+    apiGroup: '',
+    method: '',
+    description: ''
+  })
+  const dialogType = ref('')
+  const dialogTitle = ref('新增 API')
+  const dialogFormVisible = ref(false)
 
-  const syncApiFlag = ref(false)
-
-  const onSync = async () => {
-    const res = await syncApi()
-    if (res.code === 0) {
-      res.data.newApis.forEach((item) => {
-        item.apiGroup = apiGroupMap.value[item.path.split('/')[1]]
-      })
-
-      syncApiData.value = res.data
-      syncApiFlag.value = true
-    }
-  }
-
-  // 弹窗相关
-  const apiForm = ref(null)
   const initForm = () => {
-    apiForm.value.resetFields()
+    Object.keys(formErrors).forEach((k) => {
+      formErrors[k] = ''
+    })
     form.value = {
       path: '',
       apiGroup: '',
@@ -724,111 +617,89 @@
     }
   }
 
-  const dialogTitle = ref('新增Api')
-  const dialogFormVisible = ref(false)
   const openDialog = (key) => {
-    switch (key) {
-      case 'addApi':
-        dialogTitle.value = '新增Api'
-        break
-      case 'edit':
-        dialogTitle.value = '编辑Api'
-        break
-      default:
-        break
+    dialogTitle.value = key === 'addApi' ? '新增 API' : '编辑 API'
+    dialogType.value = key
+    if (key === 'addApi') {
+      initForm()
     }
-    type.value = key
     dialogFormVisible.value = true
   }
+
   const closeDialog = () => {
-    initForm()
     dialogFormVisible.value = false
+    initForm()
   }
 
   const editApiFunc = async (row) => {
     const res = await getApiById({ id: row.ID })
-    form.value = res.data.api
-    openDialog('edit')
+    if (res.code === 0 && res.data?.api) {
+      Object.keys(formErrors).forEach((k) => {
+        formErrors[k] = ''
+      })
+      form.value = { ...res.data.api }
+      openDialog('edit')
+    }
+  }
+
+  const validateForm = () => {
+    formErrors.path = form.value.path?.trim() ? '' : '请输入 API 路径'
+    formErrors.method = form.value.method ? '' : '请选择请求方式'
+    formErrors.apiGroup = form.value.apiGroup?.trim() ? '' : '请输入分组名称'
+    formErrors.description = form.value.description?.trim() ? '' : '请输入 API 简介'
+    return !Object.values(formErrors).some(Boolean)
   }
 
   const enterDialog = async () => {
-    apiForm.value.validate(async (valid) => {
-      if (valid) {
-        switch (type.value) {
-          case 'addApi':
-            {
-              const res = await createApi(form.value)
-              if (res.code === 0) {
-                ElMessage({
-                  type: 'success',
-                  message: '添加成功',
-                  showClose: true
-                })
-              }
-              getTableData()
-              getGroup()
-              closeDialog()
-            }
-
-            break
-          case 'edit':
-            {
-              const res = await updateApi(form.value)
-              if (res.code === 0) {
-                ElMessage({
-                  type: 'success',
-                  message: '编辑成功',
-                  showClose: true
-                })
-              }
-              getTableData()
-              closeDialog()
-            }
-            break
-          default:
-            {
-              ElMessage({
-                type: 'error',
-                message: '未知操作',
-                showClose: true
-              })
-            }
-            break
-        }
+    if (!validateForm()) return
+    if (dialogType.value === 'addApi') {
+      const res = await createApi(form.value)
+      if (res.code === 0) {
+        toastSuccess('添加成功')
+        await getTableData()
+        await getGroup()
+        closeDialog()
       }
-    })
+    } else if (dialogType.value === 'edit') {
+      const res = await updateApi(form.value)
+      if (res.code === 0) {
+        toastSuccess('编辑成功')
+        await getTableData()
+        closeDialog()
+      }
+    } else {
+      toastError('未知操作')
+    }
   }
 
   const deleteApiFunc = async (row) => {
-    ElMessageBox.confirm('此操作将永久删除所有角色下该api, 是否继续?', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }).then(async () => {
-      const res = await deleteApi(row)
-      if (res.code === 0) {
-        ElMessage({
-          type: 'success',
-          message: '删除成功!'
-        })
-        if (tableData.value.length === 1 && page.value > 1) {
-          page.value--
-        }
-        getTableData()
-        getGroup()
-      }
+    const ok = await confirmAction({
+      title: '删除 API',
+      message: '此操作将永久删除所有角色下该 API, 是否继续?'
     })
+    if (!ok) return
+    const res = await deleteApi(row)
+    if (res.code === 0) {
+      toastSuccess('删除成功!')
+      if (tableData.value.length === 1 && page.value > 1) {
+        page.value--
+      }
+      await getTableData()
+      await getGroup()
+    }
   }
-  // 分配给角色
+
+  // 分配给角色 (preserving try/finally around loading state)
   const assignRoleDrawerVisible = ref(false)
   const assignApiRow = ref({})
   const authorityTreeData = ref([])
+  const selectedRoleIds = ref([])
   const assignRoleLoading = ref(false)
   const assignRoleSubmitting = ref(false)
-  const roleTreeRef = ref(null)
 
   const openAssignRoleDrawer = async (row) => {
     assignApiRow.value = row
+    selectedRoleIds.value = []
     assignRoleDrawerVisible.value = true
     assignRoleLoading.value = true
     try {
@@ -837,12 +708,10 @@
         getApiRoles(row.path, row.method)
       ])
       if (authRes.code === 0) {
-        authorityTreeData.value = authRes.data
+        authorityTreeData.value = authRes.data || []
       }
-      if (rolesRes.code === 0 && rolesRes.data) {
-        nextTick(() => {
-          roleTreeRef.value?.setCheckedKeys(rolesRes.data)
-        })
+      if (rolesRes.code === 0 && Array.isArray(rolesRes.data)) {
+        selectedRoleIds.value = [...rolesRes.data]
       }
     } finally {
       assignRoleLoading.value = false
@@ -852,25 +721,19 @@
   const confirmAssignRole = async () => {
     assignRoleSubmitting.value = true
     try {
-      const checkedKeys = roleTreeRef.value?.getCheckedKeys(false) || []
       const res = await setApiRoles({
         path: assignApiRow.value.path,
         method: assignApiRow.value.method,
-        authorityIds: checkedKeys
+        authorityIds: selectedRoleIds.value
       })
       if (res.code === 0) {
-        ElMessage({ type: 'success', message: '分配成功!' })
+        toastSuccess('分配成功!')
         assignRoleDrawerVisible.value = false
       }
     } catch {
-      ElMessage({ type: 'error', message: '分配失败，请重试' })
+      toastError('分配失败，请重试')
+    } finally {
+      assignRoleSubmitting.value = false
     }
-    assignRoleSubmitting.value = false
   }
 </script>
-
-<style scoped lang="scss">
-  .warning {
-    color: #dc143c;
-  }
-</style>

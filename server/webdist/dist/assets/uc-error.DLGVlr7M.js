@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+import{$t as e,Bt as t,Nt as n,a as r,j as i,jt as a,lt as o,z as s}from"./uc-index.CbQj4-s2.js";var c={class:`min-h-screen w-full flex items-center justify-center p-6 bg-[var(--si-sys-color-background-0)]`},l=Object.assign({name:`Error`},{__name:`index`,setup(l){let u=r(),d=s(),f=()=>{let e=u.userInfo?.authority?.defaultRouter;e&&d.hasRoute(e)?d.push({name:e}):i.emit(`show-error`,{code:`401`,message:`会话已失效，请重新登录`,fn:()=>{u.ClearStorage(),d.push({name:`Login`,replace:!0})}})};return(r,i)=>(t(),a(`div`,c,[n(e(o),{icon:`warning`,header:`页面未找到或当前角色无访问权限`,description:`请确认目标路由存在并在角色管理中已分配权限`,action:`返回首页`,onActionClick:f})]))}});export{l as default};

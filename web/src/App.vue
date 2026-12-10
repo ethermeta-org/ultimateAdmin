@@ -1,46 +1,49 @@
 <template>
-  <div
-    id="app"
-    class="bg-gray-50 text-slate-700 !dark:text-slate-500 dark:bg-slate-800"
-  >
-    <el-config-provider :locale="zhCn" :size="appStore.config.global_size">
+  <IxApplicationContext>
+    <div id="uc-app-root" class="h-full w-full">
       <router-view />
       <Application />
-    </el-config-provider>
-  </div>
+      <div
+        v-if="globalLoading.visible"
+        class="uc-global-loading"
+        role="status"
+        aria-live="polite"
+      >
+        <IxSpinner size="md" />
+        <span class="uc-global-loading-text">{{ globalLoading.text }}</span>
+      </div>
+    </div>
+  </IxApplicationContext>
 </template>
 
 <script setup>
-  import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
+  import { IxApplicationContext, IxSpinner } from '@siemens/ix-vue'
   import Application from '@/components/application/index.vue'
   import { useAppStore } from '@/pinia'
+  import { globalLoading } from '@/utils/ixFeedback'
 
-  const appStore = useAppStore()
+  useAppStore()
+
   defineOptions({
     name: 'App'
   })
 </script>
-<style lang="scss">
-  // 引入初始化样式
-  #app {
-    height: 100vh;
-    overflow: hidden;
-    font-weight: 400 !important;
+
+<style scoped>
+  .uc-global-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 1070;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    background-color: var(--si-sys-color-effects-backdrop);
   }
 
-  .el-button {
-    font-weight: 400 !important;
-  }
-
-  .gva-body-h {
-    min-height: calc(100% - 3rem);
-  }
-
-  .gva-container {
-    height: calc(100% - 2.5rem);
-  }
-
-  .gva-container2 {
-    height: calc(100% - 4.5rem);
+  .uc-global-loading-text {
+    font-size: 0.875rem;
+    color: var(--si-sys-color-text-primary);
   }
 </style>

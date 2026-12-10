@@ -29,7 +29,7 @@
 | `server/` | Go（`1.26.0`，与 `agent/go.mod` 版本及共享依赖锁定对齐）后端服务、`embedded` 嵌入包与 SQLite/Casbin/Monitor Hub |
 | `server/embedded/` | 面向 `uc_agent` 的进程内服务封装（`New` / `Start` / `Stop`） |
 | `server/controller/` | L1 `OSCollector`、L2 `ControllerProvider` 接口、环形缓冲区、`Hub` 与 `/api/monitor/ws` |
-| `web/` | Vue 3 + Vite + Element Plus + 按需 ECharts 前端工作台（离线无外网图标依赖） |
+| `web/` | Vue 3 + Vite + Siemens Industrial Experience (`@siemens/ix` v6) + `@siemens/ix-icons` + 按需 ECharts 6 (`@siemens/ix-echarts`) 前端工作台（默认 Community Dark 工业主题，离线无外网图标依赖） |
 
 ## 构建与测试
 
@@ -37,7 +37,7 @@
 # 前端构建并同步产物到 server/webdist/dist（内含 Node 单元测试）
 cd admin/web
 npm ci && npm run build
-node --test tests/monitorBuffer.test.mjs
+node --test tests/*.test.mjs
 
 # 后端（Go 1.26.0，与 agent/go.mod 对齐）
 cd ../server

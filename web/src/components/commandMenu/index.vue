@@ -1,195 +1,241 @@
 <template>
-  <el-dialog
-    v-model="dialogVisible"
-    width="30%"
-    class="overlay"
-    :show-close="false"
-  >
-    <template #header>
-      <input
-        v-model="searchInput"
-        class="quick-input"
-        placeholder="请输入你需要快捷到达的功能"
-      />
-    </template>
-
-    <div v-for="(option, index) in options" :key="index">
-      <div v-if="option.children.length" class="quick-title">
-        {{ option.label }}
-      </div>
+  <Teleport to="body">
+    <div
+      v-if="dialogVisible"
+      class="uc-modal-backdrop"
+      style="z-index: 1060"
+      @click.self="close"
+    >
       <div
-        v-for="(item, key) in option.children"
-        :key="index + '-' + key"
-        class="quick-item"
-        @click="item.func"
+        class="uc-modal-panel max-w-lg"
+        role="dialog"
+        aria-modal="true"
+        aria-label="快捷导航命令面板"
       >
-        {{ item.label }}
+        <div class="p-3 border-b border-[var(--si-sys-color-border-4)] flex items-center gap-2">
+          <IxInput
+            ref="searchInputRef"
+            v-model="searchInput"
+            class="flex-1"
+            placeholder="输入菜单名称或操作指令..."
+            @keydown.enter.prevent="activateFirst"
+          />
+          <IxIconButton
+            icon="close"
+            variant="subtle-tertiary"
+            size="24"
+            aria-label="关闭命令面板"
+            @click="close"
+          />
+        </div>
+
+        <div class="uc-modal-body max-h-[52vh] flex flex-col gap-3">
+          <div v-for="(option, index) in filteredGroups" :key="index">
+            <div
+              v-if="option.children.length"
+              class="text-xs font-semibold uppercase tracking-wide text-[var(--si-sys-color-text-secondary)] mb-1 px-1"
+            >
+              {{ option.label }}
+            </div>
+            <button
+              v-for="(item, key) in option.children"
+              :key="`${index}-${key}`"
+              type="button"
+              class="uc-command-item"
+              @click="runItem(item)"
+            >
+              <IxIcon :name="item.icon" size="16" />
+              <span class="truncate">{{ item.label }}</span>
+            </button>
+          </div>
+          <div
+            v-if="totalMatches === 0"
+            class="py-6 text-center text-xs text-[var(--si-sys-color-text-secondary)]"
+          >
+            没有匹配的导航项或操作
+          </div>
+        </div>
+
+        <div class="uc-modal-footer justify-between">
+          <span class="text-xs text-[var(--si-sys-color-text-secondary)]">
+            Enter 跳转第一项 · Esc 关闭
+          </span>
+          <IxButton variant="secondary" @click="close">关闭</IxButton>
+        </div>
       </div>
     </div>
-
-    <template #footer>
-      <span class="dialog-footer">
-        <el-button @click="close">关闭</el-button>
-      </span>
-    </template>
-  </el-dialog>
+  </Teleport>
 </template>
 
 <script setup>
-  import { reactive, ref, watch } from 'vue'
-  import { useRouter } from 'vue-router'
+  import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
+  import { IxButton, IxIcon, IxIconButton, IxInput } from '@siemens/ix-vue'
   import { useRouterStore } from '@/pinia/modules/router'
   import { useAppStore, useUserStore } from '@/pinia'
+  import { pushEscapeHandler } from '@/utils/ixFeedback'
+  import { resolveIxIcon } from '@/utils/ixIcons'
+
   defineOptions({
     name: 'CommandMenu'
   })
+
   const appStore = useAppStore()
   const userStore = useUserStore()
-
   const router = useRouter()
-  const route = useRouter()
+  const route = useRoute()
   const routerStore = useRouterStore()
+
   const dialogVisible = ref(false)
   const searchInput = ref('')
-  const options = reactive([])
-  const deepMenus = (menus) => {
-    const arr = []
+  const searchInputRef = ref(null)
+  let disposeEscape = null
+
+  const flattenMenus = (menus) => {
+    const items = []
     menus?.forEach((menu) => {
+      if (menu.hidden) return
       if (menu.children && menu.children.length > 0) {
-        arr.push(...deepMenus(menu.children))
-      } else {
-        if (
-          menu.meta.title &&
-          menu.meta.title.indexOf(searchInput.value) > -1
-        ) {
-          arr.push({
-            label: menu.meta.title,
-            func: () => changeRouter(menu)
-          })
-        }
+        items.push(...flattenMenus(menu.children))
+      } else if (menu.meta?.title) {
+        items.push({
+          label: menu.meta.title,
+          icon: resolveIxIcon(menu.meta?.icon),
+          func: () => changeRouter(menu)
+        })
       }
     })
-    return arr
+    return items
   }
 
-  const addQuickMenu = () => {
-    const option = {
-      label: '跳转',
-      children: []
-    }
-    const menus = deepMenus(routerStore.asyncRouters[0]?.children || [])
-    option.children.push(...menus)
-    options.push(option)
-  }
+  const filteredGroups = computed(() => {
+    const keyword = searchInput.value.trim().toLowerCase()
+    const match = (label) =>
+      !keyword || String(label || '').toLowerCase().includes(keyword)
 
-  const addQuickOption = () => {
-    const option = {
-      label: '操作',
-      children: []
-    }
-    const quickArr = [
+    const routeItems = flattenMenus(
+      routerStore.asyncRouters[0]?.children || []
+    ).filter((item) => match(item.label))
+
+    const actions = [
       {
-        label: '亮色主题',
-        func: () => changeMode(false)
+        label: '切换深色主题 (Dark)',
+        icon: 'moon',
+        func: () => appStore.setColorSchema('dark')
       },
       {
-        label: '暗色主题',
-        func: () => changeMode(true)
+        label: '切换浅色主题 (Light)',
+        icon: 'sun',
+        func: () => appStore.setColorSchema('light')
+      },
+      {
+        label: '跟随系统主题 (System)',
+        icon: 'light-dark',
+        func: () => appStore.setColorSchema('system')
       },
       {
         label: '退出登录',
+        icon: 'log-out',
         func: () => userStore.LoginOut()
       }
-    ]
-    option.children.push(
-      ...quickArr.filter((item) => item.label.indexOf(searchInput.value) > -1)
-    )
-    options.push(option)
-  }
+    ].filter((item) => match(item.label))
 
-  addQuickMenu()
-  addQuickOption()
+    return [
+      { label: '跳转页面', children: routeItems },
+      { label: '快捷操作', children: actions }
+    ]
+  })
+
+  const totalMatches = computed(() =>
+    filteredGroups.value.reduce((sum, g) => sum + g.children.length, 0)
+  )
 
   const open = () => {
+    searchInput.value = ''
     dialogVisible.value = true
-  }
-
-  const changeRouter = (e) => {
-    const index = e.name
-    const query = {}
-    const params = {}
-    routerStore.routeMap[index]?.parameters &&
-      routerStore.routeMap[index]?.parameters.forEach((item) => {
-        if (item.type === 'query') {
-          query[item.key] = item.value
-        } else {
-          params[item.key] = item.value
-        }
-      })
-    if (index === route.name) return
-    if (e.name.indexOf('http://') > -1 || e.name.indexOf('https://') > -1) {
-      window.open(e.name)
-    } else {
-      router.push({ name: index, query, params })
-    }
-    dialogVisible.value = false
-  }
-
-  const changeMode = (darkMode) => {
-    appStore.toggleTheme(darkMode)
+    nextTick(() => {
+      searchInputRef.value?.$el?.focusInput?.()
+    })
   }
 
   const close = () => {
     dialogVisible.value = false
   }
 
-  defineExpose({ open })
+  const runItem = (item) => {
+    close()
+    item.func()
+  }
 
-  watch(searchInput, () => {
-    options.length = 0
-    addQuickMenu()
-    addQuickOption()
-  })
-</script>
-
-<style lang="scss">
-  .overlay {
-    border-radius: 4px;
-    .el-dialog__header {
-      padding: 0 !important;
-      margin-right: 0 !important;
-    }
-    .el-dialog__body {
-      padding: 12px !important;
-      height: 50vh;
-      overflow: auto !important;
-    }
-    .quick-title {
-      margin-top: 8px;
-      font-size: 12px;
-      font-weight: 600;
-      color: #666;
-    }
-    .quick-input {
-      @apply bg-gray-50 dark:bg-gray-800;
-      color: #666;
-      border-radius: 4px 4px 0 0;
-      border: none;
-      padding: 12px 16px;
-      box-sizing: border-box;
-      width: 100%;
-      font-size: 16px;
-      border-bottom: 1px solid #ddd;
-    }
-    .quick-item {
-      font-size: 14px;
-      padding: 8px;
-      margin: 4px 0;
-      &:hover {
-        @apply bg-gray-200 dark:bg-slate-500;
-        cursor: pointer;
-        border-radius: 4px;
+  const activateFirst = () => {
+    for (const group of filteredGroups.value) {
+      if (group.children.length > 0) {
+        runItem(group.children[0])
+        return
       }
     }
+  }
+
+  const changeRouter = (target) => {
+    const targetName = target.name
+    const query = {}
+    const params = {}
+    routerStore.routeMap[targetName]?.parameters?.forEach((item) => {
+      if (item.type === 'query') query[item.key] = item.value
+      else params[item.key] = item.value
+    })
+    if (targetName === route.name) return
+    if (
+      typeof targetName === 'string' &&
+      (targetName.startsWith('http://') || targetName.startsWith('https://'))
+    ) {
+      window.open(targetName, '_blank', 'noopener,noreferrer')
+    } else {
+      router.push({ name: targetName, query, params })
+    }
+  }
+
+  const cleanupEscape = () => {
+    if (disposeEscape) {
+      disposeEscape()
+      disposeEscape = null
+    }
+  }
+
+  watch(
+    dialogVisible,
+    (openState) => {
+      cleanupEscape()
+      if (openState) {
+        disposeEscape = pushEscapeHandler(close)
+      }
+    },
+    { immediate: true }
+  )
+
+  onBeforeUnmount(() => {
+    cleanupEscape()
+  })
+
+  defineExpose({ open, close })
+</script>
+
+<style scoped>
+  .uc-command-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--si-sys-color-text-primary);
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .uc-command-item:hover {
+    background-color: var(--si-sys-color-background-hover);
   }
 </style>

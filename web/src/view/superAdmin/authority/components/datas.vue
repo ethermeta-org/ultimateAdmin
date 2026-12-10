@@ -1,38 +1,34 @@
 <template>
-  <div>
-    <warning-bar
-      title="此功能仅用于配置角色和角色间的数据权限关联"
-    />
-    <div class="sticky top-0.5 z-10 my-4">
-      <el-button class="float-left" type="primary" @click="all">全选</el-button>
-      <el-button class="float-left" type="primary" @click="self"
-        >本角色</el-button
-      >
-      <el-button class="float-left" type="primary" @click="selfAndChildren"
-        >本角色及子角色</el-button
-      >
-      <el-button class="float-right" type="primary" @click="authDataEnter"
-        >确 定</el-button
-      >
+  <div class="flex flex-col gap-4">
+    <WarningBar title="此功能仅用于配置角色和角色间的数据权限关联" />
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <IxButton variant="secondary" @click="all">全选</IxButton>
+        <IxButton variant="secondary" @click="self">本角色</IxButton>
+        <IxButton variant="secondary" @click="selfAndChildren">本角色及子角色</IxButton>
+      </div>
+      <IxButton variant="primary" @click="authDataEnter">保存资源权限</IxButton>
     </div>
-    <div class="clear-both pt-4">
-      <el-checkbox-group v-model="dataAuthorityId" @change="selectAuthority">
-        <el-checkbox
-          v-for="(item, key) in authoritys"
-          :key="key"
-          :label="item"
-          >{{ item.authorityName }}</el-checkbox
-        >
-      </el-checkbox-group>
+
+    <div class="uc-surface flex flex-wrap gap-4">
+      <IxCheckbox
+        v-for="item in authoritys"
+        :key="item.authorityId"
+        :checked="selectedIdSet.has(item.authorityId)"
+        :label="item.authorityName"
+        @checkedChange="(e) => toggleAuthority(item, Boolean(e.detail))"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
+  import { computed, ref } from 'vue'
+  import { IxButton, IxCheckbox } from '@siemens/ix-vue'
   import { setDataAuthority } from '@/api/authority'
   import WarningBar from '@/components/warningBar/warningBar.vue'
-  import { ref } from 'vue'
-  import { ElMessage } from 'element-plus'
+  import { toastSuccess } from '@/utils/ixFeedback'
 
   defineOptions({
     name: 'Datas'
@@ -40,102 +36,107 @@
 
   const props = defineProps({
     row: {
-      default: function () {
-        return {}
-      },
+      default: () => ({}),
       type: Object
     },
     authority: {
-      default: function () {
-        return []
-      },
+      default: () => [],
       type: Array
     }
   })
 
+  const emit = defineEmits(['changeRow'])
+
   const authoritys = ref([])
+  const dataAuthorityId = ref([])
   const needConfirm = ref(false)
-  //   平铺角色
-  const roundAuthority = (authoritysData) => {
-    authoritysData &&
-      authoritysData.forEach((item) => {
-        const obj = {}
-        obj.authorityId = item.authorityId
-        obj.authorityName = item.authorityName
-        authoritys.value.push(obj)
-        if (item.children && item.children.length) {
-          roundAuthority(item.children)
-        }
+
+  const flattenAuthorities = (list) => {
+    list?.forEach((item) => {
+      authoritys.value.push({
+        authorityId: item.authorityId,
+        authorityName: item.authorityName
       })
+      if (item.children?.length) {
+        flattenAuthorities(item.children)
+      }
+    })
   }
 
-  const dataAuthorityId = ref([])
   const init = () => {
-    roundAuthority(props.authority)
-    props.row.dataAuthorityId &&
-      props.row.dataAuthorityId.forEach((item) => {
-        const obj =
-          authoritys.value &&
-          authoritys.value.filter(
-            (au) => au.authorityId === item.authorityId
-          ) &&
-          authoritys.value.filter(
-            (au) => au.authorityId === item.authorityId
-          )[0]
-        dataAuthorityId.value.push(obj)
-      })
+    flattenAuthorities(props.authority)
+    const existingIds = new Set(
+      (props.row.dataAuthorityId || []).map((i) => i.authorityId)
+    )
+    dataAuthorityId.value = authoritys.value.filter((a) =>
+      existingIds.has(a.authorityId)
+    )
   }
 
   init()
 
-  // 暴露给外层使用的切换拦截统一方法
-  const enterAndNext = () => {
-    authDataEnter()
+  const selectedIdSet = computed(
+    () => new Set(dataAuthorityId.value.map((item) => item.authorityId))
+  )
+
+  const syncSelection = (nextList) => {
+    dataAuthorityId.value = nextList
+    needConfirm.value = true
   }
 
-  const emit = defineEmits(['changeRow'])
+  const toggleAuthority = (item, checked) => {
+    const next = dataAuthorityId.value.filter(
+      (entry) => entry.authorityId !== item.authorityId
+    )
+    if (checked) {
+      next.push(item)
+    }
+    syncSelection(next)
+  }
+
   const all = () => {
-    dataAuthorityId.value = [...authoritys.value]
-    emit('changeRow', 'dataAuthorityId', dataAuthorityId.value)
-    needConfirm.value = true
+    syncSelection([...authoritys.value])
   }
+
   const self = () => {
-    dataAuthorityId.value = authoritys.value.filter(
-      (item) => item.authorityId === props.row.authorityId
+    syncSelection(
+      authoritys.value.filter((item) => item.authorityId === props.row.authorityId)
     )
-    emit('changeRow', 'dataAuthorityId', dataAuthorityId.value)
-    needConfirm.value = true
   }
+
+  const collectChildrenIds = (node, out) => {
+    out.push(node.authorityId)
+    node.children?.forEach((child) => collectChildrenIds(child, out))
+  }
+
   const selfAndChildren = () => {
-    const arrBox = []
-    getChildrenId(props.row, arrBox)
-    dataAuthorityId.value = authoritys.value.filter(
-      (item) => arrBox.indexOf(item.authorityId) > -1
+    const ids = []
+    collectChildrenIds(props.row, ids)
+    syncSelection(
+      authoritys.value.filter((item) => ids.includes(item.authorityId))
     )
-    emit('changeRow', 'dataAuthorityId', dataAuthorityId.value)
-    needConfirm.value = true
   }
-  const getChildrenId = (row, arrBox) => {
-    arrBox.push(row.authorityId)
-    row.children &&
-      row.children.forEach((item) => {
-        getChildrenId(item, arrBox)
-      })
-  }
-  // 提交
+
   const authDataEnter = async () => {
-    const res = await setDataAuthority(props.row)
-    if (res.code === 0) {
-      ElMessage({ type: 'success', message: '资源设置成功' })
+    try {
+      const nextList = [...dataAuthorityId.value]
+      const res = await setDataAuthority({
+        ...props.row,
+        dataAuthorityId: nextList
+      })
+      if (res.code === 0) {
+        emit('changeRow', 'dataAuthorityId', nextList)
+        toastSuccess('资源设置成功')
+        needConfirm.value = false
+        return true
+      }
+      return false
+    } catch {
+      return false
     }
   }
 
-  //   选择
-  const selectAuthority = () => {
-    dataAuthorityId.value = dataAuthorityId.value.filter((item) => item)
-    emit('changeRow', 'dataAuthorityId', dataAuthorityId.value)
-    needConfirm.value = true
-  }
+  const enterAndNext = () => authDataEnter()
 
   defineExpose({
     enterAndNext,

@@ -1,0 +1,4 @@
+/*! 
+ ultimateController Admin 
+ */
+import{Zt as e}from"./uc-index.CbQj4-s2.js";Date.prototype.Format=function(e){let t={"M+":this.getMonth()+1,"d+":this.getDate(),"h+":this.getHours(),"m+":this.getMinutes(),"s+":this.getSeconds(),"q+":Math.floor((this.getMonth()+3)/3),S:this.getMilliseconds()},n=/(y+)/;if(n.test(e)){let t=n.exec(e)[1];e=e.replace(t,(this.getFullYear()+``).substring(4-t.length))}for(let n in t){let r=RegExp(`(`+n+`)`);if(r.test(e)){let i=r.exec(e)[1];e=e.replace(i,i.length===1?t[n]:(`00`+t[n]).substring((``+t[n]).length))}}return e};function t(e,t){let n=new Date(e).Format(`yyyy-MM-dd hh:mm:ss`);return t&&(n=new Date(e).Format(t)),n.toLocaleString()}var n=e=>e!==null&&e!==``?t(new Date(e),`yyyy-MM-dd hh:mm:ss`):``,r=e(`/api`),i=()=>r.value===`/`?``:r.value;export{i as n,n as t};

@@ -1,162 +1,99 @@
 import { defineStore } from 'pinia'
-import { ref, watchEffect, reactive } from 'vue'
-import { setBodyPrimaryColor } from '@/utils/format'
-import { useDark, usePreferredDark } from '@vueuse/core'
+import { computed, onScopeDispose, ref, watchEffect } from 'vue'
+import { usePreferredDark } from '@vueuse/core'
+import { themeSwitcher } from '@siemens/ix'
+
+export const IX_COLOR_SCHEMA_KEY = 'ix-color-schema'
+const VALID_SCHEMAS = new Set(['dark', 'light', 'system'])
+
+function normalizeSchema(value) {
+  return VALID_SCHEMAS.has(value) ? value : 'dark'
+}
+
+function readStoredSchema() {
+  if (typeof window === 'undefined') return 'dark'
+  try {
+    return normalizeSchema(window.localStorage.getItem(IX_COLOR_SCHEMA_KEY))
+  } catch {
+    return 'dark'
+  }
+}
 
 export const useAppStore = defineStore('app', () => {
-  const device = ref('')
-  const drawerSize = ref('')
+  const device = ref('desktop')
+  const drawerSize = ref('760px')
   const operateMinWith = ref('240')
-  const config = reactive({
-    weakness: false,
-    grey: false,
-    primaryColor: '#3b82f6',
-    showTabs: true,
-    darkMode: 'auto',
-    layout_side_width: 256,
-    layout_side_collapsed_width: 80,
-    layout_side_item_height: 48,
-    show_watermark: true,
-    side_mode: 'normal',
-    // 页面过渡动画配置
-    transition_type: 'slide',
-    global_size: 'default'
-  })
-
-  const isDark = useDark({
-    selector: 'html',
-    attribute: 'class',
-    valueDark: 'dark',
-    valueLight: 'light'
-  })
-
+  const colorSchema = ref(readStoredSchema())
   const preferredDark = usePreferredDark()
 
-  const toggleTheme = (darkMode) => {
-    isDark.value = darkMode
+  const isDark = computed(() => {
+    if (colorSchema.value === 'system') {
+      return preferredDark.value
+    }
+    return colorSchema.value === 'dark'
+  })
+
+  const setColorSchema = (schema) => {
+    const next = normalizeSchema(schema)
+    colorSchema.value = next
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(IX_COLOR_SCHEMA_KEY, next)
+      } catch {
+        /* ignore storage write errors */
+      }
+    }
   }
 
-  const toggleWeakness = (e) => {
-    config.weakness = e
+  const toggleTheme = (dark) => {
+    setColorSchema(dark ? 'dark' : 'light')
   }
 
-  const toggleGrey = (e) => {
-    config.grey = e
+  const toggleDarkMode = (mode) => {
+    if (mode === 'auto' || mode === 'system') {
+      setColorSchema('system')
+      return
+    }
+    setColorSchema(mode)
   }
 
-  const togglePrimaryColor = (e) => {
-    config.primaryColor = e
-  }
-
-  const toggleTabs = (e) => {
-    config.showTabs = e
-  }
-
-  const toggleDevice = (e) => {
-    if (e === 'mobile') {
+  const toggleDevice = (nextDevice) => {
+    if (nextDevice === 'mobile') {
       drawerSize.value = '100%'
       operateMinWith.value = '80'
     } else {
-      drawerSize.value = '800'
+      drawerSize.value = '760px'
       operateMinWith.value = '240'
     }
-    device.value = e
+    device.value = nextDevice
   }
 
-  const toggleDarkMode = (e) => {
-    config.darkMode = e
-  }
-
-  // 监听系统主题变化
   watchEffect(() => {
-    if (config.darkMode === 'auto') {
-      isDark.value = preferredDark.value
-      return
-    }
-    isDark.value = config.darkMode === 'dark'
+    if (typeof document === 'undefined') return
+    themeSwitcher.setTheme('community', colorSchema.value)
+    document.documentElement.classList.toggle('dark', isDark.value)
   })
 
-  const toggleConfigSideWidth = (e) => {
-    config.layout_side_width = e
+  if (typeof window !== 'undefined') {
+    const disposable = themeSwitcher.themeChanged.on(
+      ({ colorSchema: changed }) => {
+        if (VALID_SCHEMAS.has(changed) && changed !== colorSchema.value) {
+          setColorSchema(changed)
+        }
+      }
+    )
+    onScopeDispose(() => disposable?.dispose())
   }
-
-  const toggleConfigSideCollapsedWidth = (e) => {
-    config.layout_side_collapsed_width = e
-  }
-
-  const toggleConfigSideItemHeight = (e) => {
-    config.layout_side_item_height = e
-  }
-
-  const toggleConfigWatermark = (e) => {
-    config.show_watermark = e
-  }
-
-  const toggleSideMode = (e) => {
-    config.side_mode = e
-  }
-
-  const toggleTransition = (e) => {
-    config.transition_type = e
-  }
-
-  const toggleGlobalSize = (e) => {
-    config.global_size = e
-  }
-
-  const baseCoinfg = {
-    weakness: false,
-    grey: false,
-    primaryColor: '#3b82f6',
-    showTabs: true,
-    darkMode: 'auto',
-    layout_side_width: 256,
-    layout_side_collapsed_width: 80,
-    layout_side_item_height: 48,
-    show_watermark: true,
-    side_mode: 'normal',
-    // 页面过渡动画配置
-    transition_type: 'slide',
-    global_size: 'default'
-  }
-
-  const resetConfig = () => {
-    for (let baseCoinfgKey in baseCoinfg) {
-      config[baseCoinfgKey] = baseCoinfg[baseCoinfgKey]
-    }
-  }
-
-  // 监听色弱模式和灰色模式
-  watchEffect(() => {
-    document.documentElement.classList.toggle('html-weakenss', config.weakness)
-    document.documentElement.classList.toggle('html-grey', config.grey)
-  })
-
-  // 监听主题色
-  watchEffect(() => {
-    setBodyPrimaryColor(config.primaryColor, isDark.value ? 'dark' : 'light')
-  })
 
   return {
+    colorSchema,
     isDark,
     device,
     drawerSize,
     operateMinWith,
-    config,
+    setColorSchema,
     toggleTheme,
-    toggleDevice,
-    toggleWeakness,
-    toggleGrey,
-    togglePrimaryColor,
-    toggleTabs,
     toggleDarkMode,
-    toggleConfigSideWidth,
-    toggleConfigSideCollapsedWidth,
-    toggleConfigSideItemHeight,
-    toggleConfigWatermark,
-    toggleSideMode,
-    toggleTransition,
-    resetConfig,
-    toggleGlobalSize
+    toggleDevice
   }
 })

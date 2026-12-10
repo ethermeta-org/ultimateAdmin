@@ -1,4 +1,0 @@
-/*! 
- ultimateController Admin 
- */
-import{Et as e,Mt as t,Pt as n,W as r,bt as i,gt as a,it as o,jt as s,st as c,tt as l}from"./uc-index.cLS9Wck1.js";var u={__name:`warningBar`,props:{title:{type:String,default:``},href:{type:String,default:``}},setup(u){let d=u,f=()=>{d.href&&window.open(d.href)};return(d,p)=>{let m=i(`el-icon`);return a(),o(`div`,{class:t([`px-1.5 py-2 flex items-center rounded-sm mt-2 bg-amber-50 gap-2 mb-3 text-amber-500 dark:bg-amber-700 dark:text-gray-200`,u.href&&`cursor-pointer`]),onClick:f},[c(m,{class:`text-xl`},{default:e(()=>[c(s(r))]),_:1}),l(`span`,null,n(u.title),1)],2)}}};export{u as t};
